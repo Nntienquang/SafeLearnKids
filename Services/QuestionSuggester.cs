@@ -8,15 +8,40 @@ using SafeLearnKids.Web.Models;
 
 namespace SafeLearnKids.Web.Services;
 
+public enum AiProvider { Anthropic, Gemini }
+
 // Section "Ai" in configuration. Keep ApiKey out of appsettings.json: use user-secrets or an environment variable (Ai__ApiKey).
 public class AiOptions
 {
+    // Google retires older Gemini models for new keys; override with Ai:Model when this one is retired too.
+    public const string DefaultGeminiModel = "gemini-3.8-flash";
+
     public string? ApiKey { get; set; }
+    // "Anthropic" or "Gemini". Empty: an Anthropic key (starts with "sk-ant-") means Anthropic; any other key, such as
+    // Google AI Studio's "AIza..." or "AQ..." keys, means Gemini.
+    public string? Provider { get; set; }
     public string Model { get; set; } = "claude-opus-5-5";
-    // Only for a proxy or the local fake used by the smoke tests; empty means Anthropic's API.
+    // Gemini only: a second model tried when the first one is out of quota or overloaded (each has its own free-tier quota).
+    public string? FallbackModel { get; set; }
+    // Only for a proxy or the local fake used by the smoke tests; empty means the provider's own API.
     public string? BaseUrl { get; set; }
 
     public bool Configured => !string.IsNullOrWhiteSpace(ApiKey);
+
+    public AiProvider ActiveProvider =>
+        Enum.TryParse<AiProvider>(Provider, ignoreCase: true, out var chosen) ? chosen
+        : ApiKey?.Trim().StartsWith("sk-ant-", StringComparison.Ordinal) == true ? AiProvider.Anthropic : AiProvider.Gemini;
+
+    public bool UsesGemini => ActiveProvider == AiProvider.Gemini;
+
+    // A Claude model name left in Model (the default) is not sent to Gemini, and the other way round.
+    public string ModelFor(AiProvider provider) => provider switch
+    {
+        AiProvider.Gemini => Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) ? Model : DefaultGeminiModel,
+        _ => Model
+    };
+
+    public string ActiveModel => ModelFor(ActiveProvider);
 
     public AnthropicClient CreateClient()
     {
@@ -28,8 +53,17 @@ public record LessonSource(string Title, string Subject, int Grade, string? Summ
 
 // US-40: suggested questions always start "InReview"; an admin must approve them before any quiz can use them.
 // With an API key the suggestions come from Claude; without one a simple offline generator builds them from the lesson text.
-public partial class QuestionSuggester(IOptions<AiOptions> options, ILogger<QuestionSuggester> logger)
+public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient gemini, ILogger<QuestionSuggester> logger)
 {
+    private const string SystemPrompt = """
+        Bạn soạn câu hỏi kiểm tra bằng tiếng Việt cho học sinh tiểu học, dựa đúng vào nội dung bài được cung cấp.
+        Mỗi câu ngắn gọn, rõ ràng, phù hợp lứa tuổi, chỉ có một đáp án đúng và không đánh đố.
+        Loại "SingleChoice" có 3 hoặc 4 lựa chọn; loại "TrueFalse" có đúng 2 lựa chọn "Đúng" và "Sai".
+        "correct" là vị trí (bắt đầu từ 0) của đáp án đúng trong "options". "difficulty" từ 1 (dễ) đến 3 (khó).
+        "explanation" giải thích ngắn (dưới 300 ký tự) vì sao đáp án đúng, viết thân thiện với trẻ.
+        Không đưa thông tin cá nhân, nội dung bạo lực, đáng sợ hay quảng cáo.
+        """;
+
     public const string OfflineModel = "offline-rule-v1";
     public const int MaxCount = 5;
     private const int MaxSourceChars = 12000;
@@ -40,19 +74,20 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, ILogger<Ques
     {
         count = Math.Clamp(count, 1, MaxCount);
         if (!Configured) return Offline(lesson, count);
-        var model = options.Value.Model;
+        var model = options.Value.ActiveModel;
         try
         {
-            var raw = await AskClaudeAsync(lesson, count, model, cancellationToken);
+            var raw = await AskAiAsync(lesson, count, model, cancellationToken);
             if (raw is null) return new SuggestionResult([], model, "AI không tạo câu hỏi cho bài này. Hãy thử lại hoặc soạn tay.");
             var questions = Parse(raw, lesson.Existing).Take(count).ToList();
             return new SuggestionResult(questions, model, questions.Count == 0 ? "AI chưa tạo được câu hỏi hợp lệ. Hãy thử lại." : null);
         }
-        catch (AnthropicRateLimitException)
+        catch (Exception error) when (error is AnthropicRateLimitException or GeminiException { RateLimited: true })
         {
+            logger.LogWarning("Question suggestion is rate limited: {Message}", error.Message);
             return new SuggestionResult([], model, "AI đang bận, vui lòng thử lại sau ít phút.");
         }
-        catch (AnthropicApiException error)
+        catch (Exception error) when (error is AnthropicApiException or GeminiException)
         {
             // The message never contains the key; log it for the developers and show a plain notice.
             logger.LogWarning("Question suggestion failed: {Message}", error.Message);
@@ -60,14 +95,13 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, ILogger<Ques
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
         {
-            logger.LogWarning("Question suggestion failed: {Type}", error.GetType().Name);
+            logger.LogWarning("Question suggestion failed: {Type}: {Message}", error.GetType().Name, error.Message);
             return new SuggestionResult([], model, "Chưa gọi được dịch vụ AI. Vui lòng thử lại.");
         }
     }
 
-    private async Task<string?> AskClaudeAsync(LessonSource lesson, int count, string model, CancellationToken cancellationToken)
+    private async Task<string?> AskAiAsync(LessonSource lesson, int count, string model, CancellationToken cancellationToken)
     {
-        var client = options.Value.CreateClient();
         var source = string.Join("\n\n", lesson.Readings);
         if (source.Length > MaxSourceChars) source = source[..MaxSourceChars];
         var prompt = $"""
@@ -111,7 +145,9 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, ILogger<Ques
                 }
             })
         };
-        var response = await client.Beta.Messages.Create(new MessageCreateParams
+        if (options.Value.UsesGemini)
+            return (await gemini.GenerateJsonAsync(SystemPrompt, prompt, schema, cancellationToken))?.Text;
+        var response = await options.Value.CreateClient().Beta.Messages.Create(new MessageCreateParams
         {
             Model = model,
             MaxTokens = 16000,
@@ -119,14 +155,7 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, ILogger<Ques
             Betas = ["server-side-fallback-2026-07-01"],
             Fallbacks = new Anthropic.Models.Beta.Messages.Default(),
             OutputConfig = new BetaOutputConfig { Effort = Effort.Medium, Format = new BetaJsonOutputFormat { Schema = schema } },
-            System = """
-                Bạn soạn câu hỏi kiểm tra bằng tiếng Việt cho học sinh tiểu học, dựa đúng vào nội dung bài được cung cấp.
-                Mỗi câu ngắn gọn, rõ ràng, phù hợp lứa tuổi, chỉ có một đáp án đúng và không đánh đố.
-                Loại "SingleChoice" có 3 hoặc 4 lựa chọn; loại "TrueFalse" có đúng 2 lựa chọn "Đúng" và "Sai".
-                "correct" là vị trí (bắt đầu từ 0) của đáp án đúng trong "options". "difficulty" từ 1 (dễ) đến 3 (khó).
-                "explanation" giải thích ngắn (dưới 300 ký tự) vì sao đáp án đúng, viết thân thiện với trẻ.
-                Không đưa thông tin cá nhân, nội dung bạo lực, đáng sợ hay quảng cáo.
-                """,
+            System = SystemPrompt,
             Messages = [new BetaUserMessageParam { Content = prompt }]
         }, cancellationToken);
         if (response.StopReason == "refusal" || response.StopReason == "max_tokens") return null;

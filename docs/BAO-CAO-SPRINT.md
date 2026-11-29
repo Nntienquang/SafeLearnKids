@@ -205,4 +205,6 @@ Mẹo đọc code nhanh:
 | Ai quyết định | Admin. Gợi ý chỉ để tham khảo; mọi lý do cộng hoặc trừ điểm được hiển thị. | Admin. Câu hỏi AI tạo ra luôn chờ duyệt. |
 | Lưu ở đâu | Bảng `CurationSuggestions` (`Score`, `SafetyFlags`, `Summary`, `ModelName` = `rule-v1` hoặc tên model Claude) | Bảng `Questions` (trạng thái `InReview`) |
 
+**Chọn nhà cung cấp AI:** `Ai:ApiKey` là key Anthropic (bắt đầu `sk-ant-`) thì gọi Claude như trên; key khác, ví dụ key Google AI Studio (`AIza...` hoặc `AQ...`), thì cả 3 tính năng AI gọi **Gemini** qua `Services/GeminiClient.cs`, model mặc định `gemini-3.8-flash` (đổi bằng `Ai:Model`, ví dụ khi Google ngừng model này). Có thể ép bằng `Ai:Provider` = `Gemini` hoặc `Anthropic`. Gói miễn phí của Gemini giới hạn mỗi model khoảng 5 lần/phút, 20 lần/ngày; đặt thêm `Ai:FallbackModel` thì khi model chính hết quota (429) hoặc quá tải (503) app tự chuyển sang model đó. Tên model thật được lưu vào `ModelName`, nên trên giao diện thấy rõ AI nào đã chấm.
+
 Khi báo cáo US-22, nói đúng: "có key thì Claude chấm cùng bộ quy tắc minh bạch; không key thì chỉ bộ quy tắc; admin luôn quyết định". Thêm: "giải thích cách khác" (`Services/KidExplainer.cs`) cũng do Claude soạn **nháp**, admin lưu thì bé mới thấy, nên không có chữ AI nào tới thẳng tay trẻ. Kiểm thử phần AI không cần key thật: `scripts/smoke-ai.py` dựng server Claude giả.

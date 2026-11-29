@@ -49,14 +49,14 @@
                     <select asp-for="SubjectId" class="inp">
                         @foreach (var subject in Model.Subjects)
                         {
-                            <option value="@subject.Id">@subject.Name (lớp @string.Join(", ", subject.Grades))@(subject.IsActive ? "" : " · đang ẩn")</option>
+                            <option value="@subject.Id" data-grades="@string.Join(",", subject.Grades)">@subject.Name (lớp @string.Join(", ", subject.Grades))@(subject.IsActive ? "" : " · đang ẩn")</option>
                         }
                     </select>
                     <span asp-validation-for="SubjectId" class="err"></span>
                 </div>
                 <div class="field">
                     <label asp-for="Grade" class="lab"></label>
-                    <select asp-for="Grade" class="inp">
+                    <select asp-for="Grade" class="inp" data-grade-for="SubjectId">
                         @for (var level = 1; level <= 5; level++)
                         {
                             <option value="@level">Lớp @level</option>

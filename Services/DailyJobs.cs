@@ -99,6 +99,7 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
         var weekEnd = weekStart.AddDays(7).ToDateTime(TimeOnly.MinValue).ToUniversalTime();
         var pending = await db.ChildProfiles.AsNoTracking()
             .Where(child => child.IsActive && child.CreatedAt < weekEnd && !child.WeeklyReports.Any(report => report.WeekStart == weekStart))
+            .OrderBy(child => child.Id)
             .Select(child => new
             {
                 child.Id, child.DisplayName, child.ParentId, child.Parent.Email, child.Parent.EmailConfirmed,

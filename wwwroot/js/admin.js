@@ -62,6 +62,12 @@ if(P==='admin-lesson-sql'){
   var kind=$('[data-content-kind]');
   function showKind(){$$('[data-for]').forEach(function(f){var on=f.dataset.for.split(' ').indexOf(kind.value)>-1;f.hidden=!on;$$('input,select,textarea',f).forEach(function(i){i.disabled=!on;});});}
   if(kind){kind.addEventListener('change',showKind);showKind();}
+  /* Grade list: only the grades the chosen subject is offered for (the server checks this too). */
+  var grade=$('[data-grade-for]'),subj=grade&&$('#'+grade.dataset.gradeFor);
+  function showGrades(){var opt=subj.options[subj.selectedIndex],ok=opt&&opt.dataset.grades?opt.dataset.grades.split(','):null;
+    $$('option',grade).forEach(function(o){var on=!ok||ok.indexOf(o.value)>-1;o.hidden=!on;o.disabled=!on;});
+    var cur=grade.options[grade.selectedIndex];if(cur&&cur.disabled){var first=$$('option',grade).filter(function(o){return !o.disabled;})[0];if(first)grade.value=first.value;}}
+  if(grade&&subj){subj.addEventListener('change',showGrades);showGrades();}
 }
 
 });

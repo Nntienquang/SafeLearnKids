@@ -48,6 +48,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<KidContext>();
 // US-40: Ai:ApiKey stays empty in appsettings.json; set it with user-secrets. Without it suggestions come from the offline generator.
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection("Ai"));
+// Ai:Provider "Gemini", or any key that is not an Anthropic "sk-ant-" key, goes to Gemini's REST API instead of Anthropic's.
+builder.Services.AddHttpClient<GeminiClient>(client => client.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddScoped<QuestionSuggester>();
 builder.Services.AddScoped<SourceAssessor>();
 builder.Services.AddScoped<KidExplainer>();
