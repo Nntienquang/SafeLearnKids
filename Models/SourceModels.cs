@@ -86,6 +86,7 @@ public class SourcesViewModel
     public string? Q { get; init; }
     public IReadOnlyDictionary<string, int> Counts { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<SourceRow> Rows { get; init; } = [];
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }
 
 public record VideoRow(int Id, string VideoId, string Title, string Status, string? ThumbnailUrl, DateTime? PublishedAt, string? ReviewNote, IReadOnlyList<string> Sources, int PublishedLessons);
@@ -128,4 +129,6 @@ public class FamilySourcesViewModel
     public IReadOnlyList<FamilySourceRow> Sources { get; init; } = [];
     public IReadOnlyList<SuggestionRow> Suggestions { get; init; } = [];
     public SourceFormViewModel Suggest { get; init; } = new();
+    public PageInfo SourcePages { get; init; } = Paging.Of(0, 1);
+    public PageInfo SuggestionPages { get; init; } = Paging.Of(0, 1);
 }

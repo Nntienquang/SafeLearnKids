@@ -20,14 +20,14 @@ public class CurationController(
     SourceAssessor assessor,
     IServiceProvider services) : Controller
 {
-    private const int PageSize = 24;
+    private const int PageSize = Paging.PageSize;
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
     private string ActorId => users.GetUserId(User)!;
 
     [HttpGet("admin-curate")]
-    public async Task<IActionResult> Index(string? status, string? q, CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(string? status, string? q, int page = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         var query = db.ContentSources.AsNoTracking();
@@ -39,13 +39,15 @@ public class CurationController(
         }
         var counts = await db.ContentSources.GroupBy(source => source.Status).Select(group => new { group.Key, Count = group.Count() })
             .ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken);
+        var pages = Paging.Of(await query.CountAsync(cancellationToken), page);
         return View(new SourcesViewModel
         {
             Status = status,
             Q = q,
             Counts = counts,
             // Suggestions waiting for a decision come first.
-            Rows = await Rows(query.OrderBy(source => source.Status == SourceStatus.Suggested ? 0 : 1).ThenBy(source => source.Name)).ToListAsync(cancellationToken)
+            Pages = pages,
+            Rows = await Rows(query.OrderBy(source => source.Status == SourceStatus.Suggested ? 0 : 1).ThenBy(source => source.Name).ThenBy(source => source.Id).Page(pages)).ToListAsync(cancellationToken)
         });
     }
 
@@ -112,7 +114,7 @@ public class CurationController(
                 .Select(item => new AssessmentRow(item.Id, item.Score, item.SafetyFlags, item.Summary, item.ModelName, item.Status, item.CreatedAt,
                     item.DecidedBy == null ? null : item.DecidedBy.Email)).ToListAsync(cancellationToken),
             Videos = await VideoRows(db.SourceVideos.AsNoTracking().Where(video => video.SourceVideoSources.Any(link => link.SourceId == id))
-                .OrderByDescending(video => video.PublishedAt).Take(30)).ToListAsync(cancellationToken)
+                .OrderByDescending(video => video.PublishedAt).Take(Paging.PageSize)).ToListAsync(cancellationToken)
         });
     }
 

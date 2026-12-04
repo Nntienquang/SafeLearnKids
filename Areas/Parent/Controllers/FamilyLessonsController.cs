@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -14,7 +15,7 @@ namespace SafeLearnKids.Web.Areas.Parent.Controllers;
 // Only that family sees them until it shares one and an admin approves it (phase C).
 [Area("Parent")]
 [Authorize(Roles = "Parent")]
-public class FamilyLessonsController(AccountActivityLog activity, LessonFileStorage files, IServiceProvider services) : Controller
+public class FamilyLessonsController(AccountActivityLog activity, LessonFileStorage files, QuestionSuggester suggester, ParentAiService ai, IServiceProvider services) : Controller
 {
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
 
@@ -22,12 +23,14 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
     private string ParentId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     [HttpGet("family-lessons")]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(int page = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
+        var pages = Paging.Of(await FamilyLessonService.Own(db, ParentId).CountAsync(cancellationToken), page);
         return View(new FamilyLessonsViewModel
         {
-            Rows = await FamilyLessonService.Own(db, ParentId).AsNoTracking().OrderBy(lesson => lesson.Status == LessonStatus.Archived).ThenByDescending(lesson => lesson.UpdatedAt)
+            Pages = pages,
+            Rows = await FamilyLessonService.Own(db, ParentId).AsNoTracking().OrderBy(lesson => lesson.Status == LessonStatus.Archived).ThenByDescending(lesson => lesson.UpdatedAt).ThenByDescending(lesson => lesson.Id).Page(pages)
                 .Select(lesson => new FamilyLessonRow(lesson.Id, lesson.Title, lesson.Subject.Name, lesson.GradeLevel.Level, lesson.Status, lesson.ShareStatus,
                     lesson.LessonContents.Count, lesson.Questions.Count(question => question.Status == QuestionStatus.Published),
                     lesson.LessonActivities.Count, lesson.UpdatedAt))
@@ -76,7 +79,54 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
     {
         if (Db is not { } db) return View("SqlOnly");
         var model = await EditorAsync(db, id, null, cancellationToken);
-        return model is null ? NotFound() : View("Editor", model);
+        if (model is null) return NotFound();
+        if (TempData["AiSuggestions"] is string drafts)
+        {
+            try
+            {
+                model.Suggestions = JsonSerializer.Deserialize<List<SuggestedQuestion>>(drafts) ?? [];
+            }
+            catch (JsonException) { }
+        }
+        return View("Editor", model);
+    }
+
+    // AI drafts of questions for a family lesson. The parent's own key is used first, then a credit, then the
+    // offline helper. Nothing is saved: the drafts come back as pre-filled forms the parent edits and adds one by one.
+    [HttpPost("family-lessons/{id:int}/questions/suggest")]
+    [EnableRateLimiting("account")]
+    public async Task<IActionResult> SuggestQuestions(int id, [FromForm] int count, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        var source = await FamilyLessonService.Own(db, ParentId).AsNoTracking().Where(item => item.Id == id).Select(item => new
+        {
+            item.Title, Subject = item.Subject.Name, item.GradeLevel.Level, item.Summary,
+            Readings = item.LessonContents.Where(content => content.ContentKind == "Reading" && content.Body != null)
+                .OrderBy(content => content.SortOrder).ThenBy(content => content.Id).Select(content => content.Body!).ToList(),
+            Existing = item.Questions.Where(question => question.Status != QuestionStatus.Archived).Select(question => question.Text).ToList()
+        }).FirstOrDefaultAsync(cancellationToken);
+        if (source is null) return NotFound();
+        var use = await ai.ResolveAsync(db, ParentId, cancellationToken);
+        // No key and no credit: an empty AiOptions makes the suggester use its offline helper, never the system key.
+        var result = await suggester.SuggestAsync(new LessonSource(source.Title, source.Subject, source.Level, source.Summary, source.Readings, source.Existing),
+            Math.Clamp(count, 1, QuestionSuggester.MaxCount), cancellationToken, use.Settings ?? new AiOptions());
+        var answered = use.UsesAi && result.Model != QuestionSuggester.OfflineModel && result.Questions.Count > 0;
+        if (use.Source == AiSource.Credit && !answered) await ParentAiService.RefundAsync(db, ParentId, cancellationToken);
+        await ParentAiService.LogAsync(db, ParentId, "QuestionSuggest", use.Source, use.UsesAi ? result.Model : QuestionSuggester.OfflineModel, result.Questions.Count > 0, cancellationToken);
+        if (result.Questions.Count > 0)
+        {
+            TempData["AiSuggestions"] = JsonSerializer.Serialize(result.Questions);
+            TempData["Info"] = use.Source switch
+            {
+                AiSource.OwnKey => $"AI (key riêng) gợi ý {result.Questions.Count} câu.",
+                AiSource.Credit => $"AI gợi ý {result.Questions.Count} câu, đã dùng 1 lượt.",
+                _ => $"Bạn chưa có key riêng và đã hết lượt AI, nên đây là {result.Questions.Count} câu từ bộ gợi ý cục bộ. Thêm key hoặc mua lượt ở trang Trợ lý AI."
+            } + " Hãy đọc, sửa nếu cần rồi bấm \"Thêm câu này\" cho từng câu muốn dùng.";
+        }
+        else TempData["Error"] = use.Source == AiSource.OwnKey
+            ? "Chưa gọi được AI bằng key riêng của bạn (key sai, hết hạn mức hoặc nhà cung cấp đang bận). Kiểm tra key ở trang Trợ lý AI."
+            : (result.Problem ?? "Chưa gợi ý được câu hỏi nào.") + (use.Source == AiSource.Credit ? " Lượt AI đã được hoàn lại." : "");
+        return Redirect(Url.Action(nameof(Edit), new { id }) + "#questions");
     }
 
     [HttpPost("family-lessons/{id:int}")]
@@ -238,6 +288,55 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
         return RedirectToAction(nameof(Edit), new { id });
     }
 
+    // ---------- questions placed in a video (written by hand) ----------
+
+    [HttpGet("family-lessons/{id:int}/contents/{contentId:int}/checkpoints")]
+    public async Task<IActionResult> Checkpoints(int id, int contentId, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        if (!await FamilyLessonService.Own(db, ParentId).AnyAsync(item => item.Id == id, cancellationToken)) return NotFound();
+        var model = await VideoCheckpointService.EditorAsync(db, id, contentId, cancellationToken);
+        if (model is null) return NotFound();
+        model.NewQuestionUrl = Url.Action(nameof(Edit), new { id }) + "#questions";
+        model.BackUrl = Url.Action(nameof(Edit), new { id }) + "#contents";
+        model.AddUrl = Url.Action(nameof(AddCheckpoint), new { id, contentId })!;
+        model.DeleteUrlPrefix = $"/family-lessons/{id}/contents/{contentId}/checkpoints/";
+        return View("VideoCheckpoints", model);
+    }
+
+    [HttpPost("family-lessons/{id:int}/contents/{contentId:int}/checkpoints")]
+    [EnableRateLimiting("account")]
+    public async Task<IActionResult> AddCheckpoint(int id, int contentId, [FromForm] string? time, [FromForm] int? questionId, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        var lesson = await FamilyLessonService.Own(db, ParentId).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (lesson is null) return NotFound();
+        if (await VideoCheckpointService.AddAsync(db, id, contentId, time, questionId, cancellationToken) is { } problem)
+            TempData["Error"] = problem;
+        else
+        {
+            lesson.UpdatedAt = DateTime.UtcNow;
+            FamilyLessonService.NeedsReview(lesson);
+            if (!await SaveAsync(db, cancellationToken)) TempData["Error"] = SaveFailed;
+            else TempData["Info"] = $"Đã đặt câu hỏi tại {time}.";
+        }
+        return RedirectToAction(nameof(Checkpoints), new { id, contentId });
+    }
+
+    [HttpPost("family-lessons/{id:int}/contents/{contentId:int}/checkpoints/{checkpointId:int}/delete")]
+    public async Task<IActionResult> DeleteCheckpoint(int id, int contentId, int checkpointId, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        var lesson = await FamilyLessonService.Own(db, ParentId).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (lesson is null) return NotFound();
+        if (!await VideoCheckpointService.RemoveAsync(db, id, contentId, checkpointId, cancellationToken)) return NotFound();
+        lesson.UpdatedAt = DateTime.UtcNow;
+        FamilyLessonService.NeedsReview(lesson);
+        if (!await SaveAsync(db, cancellationToken)) TempData["Error"] = SaveFailed;
+        else TempData["Info"] = "Đã gỡ câu hỏi khỏi video.";
+        return RedirectToAction(nameof(Checkpoints), new { id, contentId });
+    }
+
     // ---------- questions ----------
 
     [HttpPost("family-lessons/{id:int}/questions")]
@@ -370,11 +469,12 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
             ShareNote = lesson.ShareNote,
             Learners = lesson.Learners,
             QuizId = lesson.QuizId,
+            AiStatus = await AiStatusAsync(db, cancellationToken),
             Videos = await FamilyLessonService.Videos(db, ParentId).Take(300).ToListAsync(cancellationToken),
             Questions = await FamilyLessonService.QuestionRows(db.Questions.AsNoTracking().Where(item => item.LessonId == id && item.Status == QuestionStatus.Published))
                 .ToListAsync(cancellationToken),
             Contents = await db.LessonContents.AsNoTracking().Where(item => item.LessonId == id).OrderBy(item => item.SortOrder).ThenBy(item => item.Id)
-                .Select(item => new FamilyContentRow(item.Id, item.ContentKind, item.Title, item.Body, item.SourceVideo != null ? item.SourceVideo.Title : null, item.FileUrl, item.FileName))
+                .Select(item => new FamilyContentRow(item.Id, item.ContentKind, item.Title, item.Body, item.SourceVideo != null ? item.SourceVideo.Title : null, item.FileUrl, item.FileName, item.VideoCheckpoints.Count))
                 .ToListAsync(cancellationToken)
         };
     }
@@ -385,6 +485,17 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
             .Select(item => new { item.Id, item.Name, Grades = item.SubjectGrades.Select(link => link.GradeLevel.Level).OrderBy(level => level).ToList() })
             .ToListAsync(cancellationToken))
         .Select(item => new SubjectRowOption(item.Id, item.Grades.Count == 0 ? item.Name : $"{item.Name} · lớp {string.Join(", ", item.Grades)}")).ToList();
+
+    // Shown next to "AI gợi ý câu hỏi" so the parent knows whether a click spends a credit.
+    private async Task<string> AiStatusAsync(SafeLearnDbContext db, CancellationToken cancellationToken)
+    {
+        var account = await db.ParentAiAccounts.AsNoTracking().Where(item => item.ParentId == ParentId)
+            .Select(item => new { HasKey = item.EncryptedKey != null, item.Credits }).FirstOrDefaultAsync(cancellationToken);
+        if (account?.HasKey == true) return "Dùng key AI riêng của bạn, không trừ lượt.";
+        if (!ai.SellingOpen) return "Hệ thống chưa bật AI: sẽ dùng bộ gợi ý cục bộ. Thêm key riêng để dùng AI.";
+        var credits = account?.Credits ?? AiPlans.FreeCredits;
+        return credits > 0 ? $"Còn {credits} lượt AI, mỗi lần gợi ý dùng 1 lượt." : "Hết lượt AI: sẽ dùng bộ gợi ý cục bộ. Thêm key riêng hoặc mua lượt.";
+    }
 
     private RedirectResult Back(int id, string message, string anchor = "")
     {

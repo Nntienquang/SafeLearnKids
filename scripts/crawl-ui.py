@@ -85,7 +85,8 @@ def crawl(context, role, start):
     errors, failed = [], []
     page.on("dialog", lambda d: (ATTEMPTS.append("dialog"), d.dismiss()))
     page.on("pageerror", lambda e: errors.append(str(e)[:200]))
-    page.on("console", lambda m: m.type == "error" and errors.append("console: " + m.text[:200]))
+    # The location names the resource for "Failed to load resource" errors, which otherwise do not say what failed.
+    page.on("console", lambda m: m.type == "error" and errors.append("console: " + m.text[:200] + (f" @ {m.location.get('url')}" if m.location.get("url") else "")))
     page.on("response", lambda r: r.status >= 400 and urllib.parse.urlsplit(r.url).netloc == urllib.parse.urlsplit(url).netloc
             and r.request.resource_type in ("script", "stylesheet", "image", "font", "fetch", "xhr") and failed.append(f"{r.status} {r.url}"))
     queue, done, counts, links_checked = list(start), [], {}, {}

@@ -81,17 +81,4 @@
 {
     <div class="empty">Chưa có bài học phù hợp. Hãy thử bỏ bớt bộ lọc.</div>
 }
-@if (Model.TotalPages > 1)
-{
-    <div class="sl-row" style="gap:10px;margin-top:20px;justify-content:center;align-items:center">
-        @if (Model.Page > 1)
-        {
-            <a class="sl-btn sl-btn-sm" asp-action="Index" asp-all-route-data="filter!" asp-route-page="@(Model.Page - 1)">Trước</a>
-        }
-        <span class="muted">Trang @Model.Page/@Model.TotalPages</span>
-        @if (Model.Page < Model.TotalPages)
-        {
-            <a class="sl-btn sl-btn-sm" asp-action="Index" asp-all-route-data="filter!" asp-route-page="@(Model.Page + 1)">Sau</a>
-        }
-    </div>
-}
+<partial name="_Pager" model="new PagerModel(Paging.Of(Model.Matching, Model.Page))" />

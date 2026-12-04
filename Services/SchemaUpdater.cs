@@ -66,7 +66,68 @@ public static class SchemaUpdater
         "IF COL_LENGTH(N'dbo.ContentSources', N'LastSyncResult') IS NULL ALTER TABLE dbo.ContentSources ADD LastSyncResult nvarchar(300) NULL;",
         // A second, child-friendly explanation of a question ("explain it another way"), written or AI-drafted and saved by an admin.
         "IF COL_LENGTH(N'dbo.Questions', N'KidExplanation') IS NULL ALTER TABLE dbo.Questions ADD KidExplanation nvarchar(1000) NULL;",
-        "IF COL_LENGTH(N'dbo.Questions', N'KidExplanationBy') IS NULL ALTER TABLE dbo.Questions ADD KidExplanationBy nvarchar(100) NULL;"
+        "IF COL_LENGTH(N'dbo.Questions', N'KidExplanationBy') IS NULL ALTER TABLE dbo.Questions ADD KidExplanationBy nvarchar(100) NULL;",
+        // Multiple-choice questions placed at chosen moments of a lesson video; the child answers before the rest of the video opens.
+        """
+        IF OBJECT_ID(N'dbo.VideoCheckpoints', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.VideoCheckpoints (
+                Id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_VideoCheckpoints PRIMARY KEY,
+                LessonContentId int NOT NULL CONSTRAINT FK_VideoCheckpoints_LessonContents REFERENCES dbo.LessonContents(Id) ON DELETE CASCADE,
+                AtSec int NOT NULL CONSTRAINT CK_VideoCheckpoints_AtSec CHECK (AtSec > 0),
+                QuestionId int NOT NULL CONSTRAINT FK_VideoCheckpoints_Questions REFERENCES dbo.Questions(Id) ON DELETE CASCADE,
+                CreatedAt datetime2 NOT NULL CONSTRAINT DF_VideoCheckpoints_CreatedAt DEFAULT (sysutcdatetime())
+            );
+            CREATE UNIQUE INDEX UX_VideoCheckpoints_LessonContentId_AtSec ON dbo.VideoCheckpoints(LessonContentId, AtSec);
+            CREATE INDEX IX_VideoCheckpoints_QuestionId ON dbo.VideoCheckpoints(QuestionId);
+        END
+        """,
+        // AI for parents: their own encrypted key or credits on the system key, credit packs bought, and every AI use.
+        """
+        IF OBJECT_ID(N'dbo.ParentAiAccounts', N'U') IS NULL
+            CREATE TABLE dbo.ParentAiAccounts (
+                ParentId nvarchar(450) NOT NULL CONSTRAINT PK_ParentAiAccounts PRIMARY KEY
+                    CONSTRAINT FK_ParentAiAccounts_Users REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+                EncryptedKey nvarchar(max) NULL,
+                KeyHint nvarchar(8) NULL,
+                KeyProvider nvarchar(20) NULL CONSTRAINT CK_ParentAiAccounts_KeyProvider CHECK (KeyProvider IS NULL OR KeyProvider IN (N'Gemini', N'Anthropic')),
+                KeySavedAt datetime2 NULL,
+                Credits int NOT NULL CONSTRAINT DF_ParentAiAccounts_Credits DEFAULT (0) CONSTRAINT CK_ParentAiAccounts_Credits CHECK (Credits >= 0),
+                CreatedAt datetime2 NOT NULL CONSTRAINT DF_ParentAiAccounts_CreatedAt DEFAULT (sysutcdatetime()),
+                UpdatedAt datetime2 NOT NULL CONSTRAINT DF_ParentAiAccounts_UpdatedAt DEFAULT (sysutcdatetime())
+            );
+        """,
+        """
+        IF OBJECT_ID(N'dbo.AiCreditOrders', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.AiCreditOrders (
+                Id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_AiCreditOrders PRIMARY KEY,
+                ParentId nvarchar(450) NOT NULL CONSTRAINT FK_AiCreditOrders_Users REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+                PlanCode nvarchar(20) NOT NULL,
+                Credits int NOT NULL CONSTRAINT CK_AiCreditOrders_Credits CHECK (Credits > 0),
+                AmountVnd int NOT NULL CONSTRAINT CK_AiCreditOrders_AmountVnd CHECK (AmountVnd >= 0),
+                Status nvarchar(20) NOT NULL CONSTRAINT CK_AiCreditOrders_Status CHECK (Status IN (N'Pending', N'Paid', N'Cancelled')),
+                CreatedAt datetime2 NOT NULL CONSTRAINT DF_AiCreditOrders_CreatedAt DEFAULT (sysutcdatetime()),
+                PaidAt datetime2 NULL
+            );
+            CREATE INDEX IX_AiCreditOrders_ParentId_CreatedAt ON dbo.AiCreditOrders(ParentId, CreatedAt);
+        END
+        """,
+        """
+        IF OBJECT_ID(N'dbo.AiUsageLogs', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.AiUsageLogs (
+                Id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_AiUsageLogs PRIMARY KEY,
+                ParentId nvarchar(450) NOT NULL CONSTRAINT FK_AiUsageLogs_Users REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+                Feature nvarchar(40) NOT NULL,
+                Source nvarchar(20) NOT NULL CONSTRAINT CK_AiUsageLogs_Source CHECK (Source IN (N'OwnKey', N'Credit', N'Offline')),
+                Model nvarchar(100) NULL,
+                Succeeded bit NOT NULL,
+                CreatedAt datetime2 NOT NULL CONSTRAINT DF_AiUsageLogs_CreatedAt DEFAULT (sysutcdatetime())
+            );
+            CREATE INDEX IX_AiUsageLogs_ParentId_CreatedAt ON dbo.AiUsageLogs(ParentId, CreatedAt);
+        END
+        """
     ];
 
     public static async Task RunAsync(SafeLearnDbContext db, ILogger logger, CancellationToken cancellationToken = default)
@@ -76,6 +137,6 @@ public static class SchemaUpdater
         foreach (var step in Steps)
             await db.Database.ExecuteSqlRawAsync("SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; " + step, cancellationToken);
 #pragma warning restore EF1003
-        logger.LogInformation("Database schema is up to date (family lessons, community library, lesson requests, search switch, PIN lock, background sync, kid explanations).");
+        logger.LogInformation("Database schema is up to date (family lessons, community library, lesson requests, search switch, PIN lock, background sync, kid explanations, video checkpoints, parent AI).");
     }
 }

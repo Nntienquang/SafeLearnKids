@@ -26,16 +26,17 @@ public sealed class GeminiClient(HttpClient http, IOptions<AiOptions> options)
     // Returns null when Gemini stops without a usable answer (safety block, token limit, empty reply).
     // On the free tier each model has its own small quota, so when the main model answers 429/503 the call moves on
     // to Ai:FallbackModel (if set) before giving up.
-    public async Task<GeminiReply?> GenerateJsonAsync(string system, string prompt, Dictionary<string, JsonElement> schema, CancellationToken cancellationToken)
+    // settings: a parent's own key (AiOptions.WithKey); null uses the system key from configuration.
+    public async Task<GeminiReply?> GenerateJsonAsync(string system, string prompt, Dictionary<string, JsonElement> schema, CancellationToken cancellationToken, AiOptions? settings = null)
     {
-        var settings = options.Value;
+        settings ??= options.Value;
         var models = new[] { settings.ModelFor(AiProvider.Gemini), settings.FallbackModel?.Trim() }
             .Where(name => !string.IsNullOrEmpty(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         for (var index = 0; ; index++)
         {
             try
             {
-                return await GenerateWithAsync(models[index]!, system, prompt, schema, cancellationToken);
+                return await GenerateWithAsync(settings, models[index]!, system, prompt, schema, cancellationToken);
             }
             catch (GeminiException error) when (error.RateLimited && index + 1 < models.Count)
             {
@@ -44,9 +45,8 @@ public sealed class GeminiClient(HttpClient http, IOptions<AiOptions> options)
         }
     }
 
-    private async Task<GeminiReply?> GenerateWithAsync(string model, string system, string prompt, Dictionary<string, JsonElement> schema, CancellationToken cancellationToken)
+    private async Task<GeminiReply?> GenerateWithAsync(AiOptions settings, string model, string system, string prompt, Dictionary<string, JsonElement> schema, CancellationToken cancellationToken)
     {
-        var settings = options.Value;
         var baseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl) ? DefaultBaseUrl : settings.BaseUrl.TrimEnd('/');
         var generation = new Dictionary<string, object>
         {

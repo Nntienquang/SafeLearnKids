@@ -109,3 +109,8 @@ a.k-card:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
 /* long names, emails and links in page headings wrap instead of widening the page on phones */
 .head>div:first-child{min-width:0;max-width:100%}
 .head .sl-h1,.head .sub{overflow-wrap:anywhere}
+
+/* Shared pager (Views/Shared/_Pager.cshtml): count on the left, page links on the right, wraps on phones. */
+.pager{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-top:16px}
+.pager-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pager-count{font-size:13px}

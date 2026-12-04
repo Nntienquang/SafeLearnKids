@@ -111,9 +111,9 @@
                 @for (var i = 0; i < Model.Contents.Count; i++)
                 {
                     var content = Model.Contents[i];
-                    <div class="sl-row" style="gap:12px;padding:12px;border-radius:16px;background:var(--surface-2);margin-top:10px">
+                    <div class="sl-row" style="gap:12px;padding:12px;border-radius:16px;background:var(--surface-2);margin-top:10px;flex-wrap:wrap">
                         <span class="ib t-p"><i class="ic ic-@LessonKind.Icon(content.Kind)"></i></span>
-                        <div class="grow" style="min-width:0">
+                        <div class="grow" style="min-width:160px">
                             <div class="b">@LessonKind.ContentLabel(content.Kind)@(content.Title is null ? "" : ": " + content.Title)</div>
                             <div class="muted" style="font-size:12.5px;overflow-wrap:anywhere">
                                 @if (content.FileUrl is not null)
@@ -130,6 +130,10 @@
                                 }
                             </div>
                         </div>
+                        @if (content.Kind == "Video")
+                        {
+                            <a class="sl-btn sl-btn-sm" asp-action="Checkpoints" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" title="Đặt câu hỏi trắc nghiệm ở các mốc thời gian của video"><i class="ic ic-target"></i>Câu hỏi giữa video@(content.Checkpoints > 0 ? $" ({content.Checkpoints})" : "")</a>
+                        }
                         <form asp-action="MoveContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><input type="hidden" name="up" value="true" /><button class="icbtn" style="width:36px;height:36px" type="submit" disabled="@(i == 0)" aria-label="Chuyển lên" title="Chuyển lên"><i class="ic ic-arrowl" style="transform:rotate(90deg)"></i></button></form>
                         <form asp-action="MoveContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><input type="hidden" name="up" value="false" /><button class="icbtn" style="width:36px;height:36px" type="submit" disabled="@(i == Model.Contents.Count - 1)" aria-label="Chuyển xuống" title="Chuyển xuống"><i class="ic ic-arrowr" style="transform:rotate(90deg)"></i></button></form>
                         <form asp-action="DeleteContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post" data-confirm="Xóa nội dung này?" data-text="Tệp đã tải lên cũng bị xóa." data-ok-label="Xóa" data-danger="true"><button class="icbtn" style="width:36px;height:36px" type="submit" aria-label="Xóa nội dung" title="Xóa nội dung"><i class="ic ic-trash"></i></button></form>

@@ -76,17 +76,4 @@
         <div class="empty" style="margin-top:12px">Không có video phù hợp</div>
     }
 </div>
-@if (Model.TotalPages > 1)
-{
-    <div class="sl-row" style="gap:10px;margin-top:16px;justify-content:flex-end;align-items:center">
-        <span class="muted">Trang @Model.Page/@Model.TotalPages</span>
-        @if (Model.Page > 1)
-        {
-            <a class="sl-btn sl-btn-sm" asp-action="Videos" asp-all-route-data="filter!" asp-route-page="@(Model.Page - 1)">Trước</a>
-        }
-        @if (Model.Page < Model.TotalPages)
-        {
-            <a class="sl-btn sl-btn-sm" asp-action="Videos" asp-all-route-data="filter!" asp-route-page="@(Model.Page + 1)">Sau</a>
-        }
-    </div>
-}
+<partial name="_Pager" model="new PagerModel(Paging.Of(Model.Matching, Model.Page))" />

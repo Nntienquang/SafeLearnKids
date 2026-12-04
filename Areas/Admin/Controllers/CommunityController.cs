@@ -15,7 +15,6 @@ namespace SafeLearnKids.Web.Areas.Admin.Controllers;
 [Authorize(Roles = "Admin")]
 public class CommunityController(UserManager<ApplicationUser> users, AccountActivityLog activity, IServiceProvider services) : Controller
 {
-    private const int PageRows = 100;
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
     private string ActorId => users.GetUserId(User)!;
@@ -23,17 +22,19 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
     // ---------- C: community queue ----------
 
     [HttpGet("admin-community")]
-    public async Task<IActionResult> Index(string status = LessonAccess.Pending, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Index(string status = LessonAccess.Pending, int page = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         status = status is LessonAccess.Approved or LessonAccess.Rejected ? status : LessonAccess.Pending;
         var shared = db.Lessons.AsNoTracking().Where(lesson => lesson.OwnerParentId != null && lesson.ShareStatus != null);
+        var pages = Paging.Of(await shared.CountAsync(lesson => lesson.ShareStatus == status, cancellationToken), page);
         return View(new CommunityQueueViewModel
         {
             Status = status,
             Counts = await shared.GroupBy(lesson => lesson.ShareStatus!).Select(group => new { group.Key, Count = group.Count() })
                 .ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken),
-            Rows = await Rows(shared.Where(lesson => lesson.ShareStatus == status).OrderBy(lesson => lesson.SharedAt).Take(PageRows)).ToListAsync(cancellationToken)
+            Pages = pages,
+            Rows = await Rows(shared.Where(lesson => lesson.ShareStatus == status).OrderBy(lesson => lesson.SharedAt).ThenBy(lesson => lesson.Id).Page(pages)).ToListAsync(cancellationToken)
         });
     }
 
@@ -117,18 +118,20 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
     // ---------- B: lesson requests ----------
 
     [HttpGet("admin-lesson-requests")]
-    public async Task<IActionResult> Requests(string status = RequestState.Open, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Requests(string status = RequestState.Open, int page = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         status = RequestState.All.Contains(status) ? status : RequestState.Open;
+        var pages = Paging.Of(await db.LessonRequests.CountAsync(item => item.Status == status, cancellationToken), page);
         return View(new AdminLessonRequestsViewModel
         {
             Status = status,
             Counts = await db.LessonRequests.GroupBy(item => item.Status).Select(group => new { group.Key, Count = group.Count() })
                 .ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken),
+            Pages = pages,
             // Most wanted first: the requester plus every family that added "we need this too".
             Rows = await db.LessonRequests.AsNoTracking().Where(item => item.Status == status)
-                .OrderByDescending(item => item.Votes.Count).ThenBy(item => item.CreatedAt).Take(PageRows)
+                .OrderByDescending(item => item.Votes.Count).ThenBy(item => item.CreatedAt).ThenBy(item => item.Id).Page(pages)
                 .Select(item => new LessonRequestRow(item.Id, item.Subject.Name, item.GradeLevel.Level, item.Topic, item.Note, item.Status, item.Reply, item.LessonId,
                     item.Votes.Count + 1, false, false, item.CreatedAt, item.Parent.Email))
                 .ToListAsync(cancellationToken)

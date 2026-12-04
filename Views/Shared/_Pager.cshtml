@@ -1,0 +1,55 @@
+@model PagerModel
+@*
+    Shared pager: "Hiển thị 11–20 / 57" and « Đầu ‹ Trước 1 … 4 5 6 … 12 Sau › Cuối ».
+    Links keep every other query-string value (filters, the page number of another list) and change only Model.Param.
+*@
+@{
+    var info = Model.Info;
+    string Link(int page)
+    {
+        var query = Context.Request.Query
+            .Where(pair => !string.Equals(pair.Key, Model.Param, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(pair => pair.Value.Select(value => new KeyValuePair<string, string?>(pair.Key, value)))
+            .Append(new KeyValuePair<string, string?>(Model.Param, page.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return Context.Request.PathBase + Context.Request.Path + Microsoft.AspNetCore.Http.QueryString.Create(query) + (Model.Anchor is null ? "" : "#" + Model.Anchor);
+    }
+    // Page numbers to show: the first, the last, and two on each side of the current one; gaps become "…".
+    var numbers = Enumerable.Range(1, info.TotalPages)
+        .Where(n => n == 1 || n == info.TotalPages || Math.Abs(n - info.Page) <= 2).ToList();
+}
+@if (info.Total > 0)
+{
+    <nav class="pager" aria-label="@Model.Label" data-pager="@Model.Param">
+        <span class="muted pager-count">Hiển thị @info.From–@info.To / @info.Total</span>
+        @if (info.TotalPages > 1)
+        {
+            <div class="pager-links">
+                @if (info.Page > 1)
+                {
+                    <a class="sl-btn sl-btn-sm" href="@Link(1)" aria-label="Trang đầu">«</a>
+                    <a class="sl-btn sl-btn-sm" href="@Link(info.Page - 1)" rel="prev">‹ Trước</a>
+                }
+                @for (var i = 0; i < numbers.Count; i++)
+                {
+                    if (i > 0 && numbers[i] - numbers[i - 1] > 1)
+                    {
+                        <span class="muted" aria-hidden="true">…</span>
+                    }
+                    if (numbers[i] == info.Page)
+                    {
+                        <span class="sl-btn sl-btn-sm sl-btn-p" aria-current="page">@numbers[i]</span>
+                    }
+                    else
+                    {
+                        <a class="sl-btn sl-btn-sm" href="@Link(numbers[i])" aria-label="Trang @numbers[i]">@numbers[i]</a>
+                    }
+                }
+                @if (info.Page < info.TotalPages)
+                {
+                    <a class="sl-btn sl-btn-sm" href="@Link(info.Page + 1)" rel="next">Sau ›</a>
+                    <a class="sl-btn sl-btn-sm" href="@Link(info.TotalPages)" aria-label="Trang cuối">»</a>
+                }
+            </div>
+        }
+    </nav>
+}

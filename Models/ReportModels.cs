@@ -133,6 +133,7 @@ public class NotificationsViewModel
     public int Unread { get; init; }
     public int Page { get; init; }
     public int TotalPages { get; init; }
+    public int Matching { get; init; }
 }
 
 public static class ThemeChoice
@@ -268,6 +269,7 @@ public class AdminDataRequestsViewModel
     public string Status { get; init; } = "open";
     public IReadOnlyList<DataRequestRow> Rows { get; init; } = [];
     public int Open { get; init; }
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }
 
 // ---------- parent home ----------

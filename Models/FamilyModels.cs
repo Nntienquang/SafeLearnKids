@@ -73,7 +73,7 @@ public class FamilyQuestionForm
 
 public record FamilyLessonRow(int Id, string Title, string Subject, int Grade, string Status, string? ShareStatus, int Contents, int Questions, int Learners, DateTime UpdatedAt);
 
-public record FamilyContentRow(int Id, string Kind, string? Title, string? Body, string? VideoTitle, string? FileUrl, string? FileName);
+public record FamilyContentRow(int Id, string Kind, string? Title, string? Body, string? VideoTitle, string? FileUrl, string? FileName, int Checkpoints = 0);
 
 public record VideoChoice(int Id, string Title);
 
@@ -89,11 +89,15 @@ public class FamilyEditorViewModel
     public string? ShareNote { get; init; }
     public int Learners { get; init; }
     public int? QuizId { get; init; }
+    // "AI gợi ý câu hỏi": what the next AI request will use, and the drafts it returned (shown once, added one by one).
+    public string AiStatus { get; set; } = "";
+    public IReadOnlyList<SuggestedQuestion> Suggestions { get; set; } = [];
 }
 
 public class FamilyLessonsViewModel
 {
     public IReadOnlyList<FamilyLessonRow> Rows { get; init; } = [];
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }
 
 // ---------- B: lesson requests ----------
@@ -152,6 +156,8 @@ public class LessonRequestsViewModel
     public IReadOnlyList<SubjectRowOption> Subjects { get; init; } = [];
     public IReadOnlyList<LessonRequestRow> Mine { get; init; } = [];
     public IReadOnlyList<LessonRequestRow> Others { get; init; } = [];
+    public PageInfo MinePages { get; init; } = Paging.Of(0, 1);
+    public PageInfo OthersPages { get; init; } = Paging.Of(0, 1);
 }
 
 public class AdminLessonRequestsViewModel
@@ -159,6 +165,7 @@ public class AdminLessonRequestsViewModel
     public string Status { get; init; } = RequestState.Open;
     public IReadOnlyDictionary<string, int> Counts { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<LessonRequestRow> Rows { get; init; } = [];
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }
 
 // ---------- C: community library ----------
@@ -171,6 +178,7 @@ public class CommunityQueueViewModel
     public string Status { get; init; } = "Pending";
     public IReadOnlyDictionary<string, int> Counts { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<CommunityRow> Rows { get; init; } = [];
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }
 
 public class CommunityPreviewViewModel

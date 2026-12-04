@@ -16,18 +16,20 @@ namespace SafeLearnKids.Web.Areas.Admin.Controllers;
 public class DataRequestsController(UserManager<ApplicationUser> users, AccountActivityLog activity, IServiceProvider services) : Controller
 {
     [HttpGet("admin-data-requests")]
-    public async Task<IActionResult> Index(string status = "open", CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Index(string status = "open", int page = 1, CancellationToken cancellationToken = default)
     {
         if (services.GetService<SafeLearnDbContext>() is not { } db) return View("SqlOnly");
         var open = status != "done";
         var rows = db.DataRequests.AsNoTracking().Where(item => item.RequestType == "Delete");
         rows = open ? rows.Where(item => item.Status == DataRequestStatus.Pending || item.Status == DataRequestStatus.Processing)
             : rows.Where(item => item.Status == DataRequestStatus.Done || item.Status == DataRequestStatus.Rejected);
+        var pages = Paging.Of(await rows.CountAsync(cancellationToken), page);
         return View(new AdminDataRequestsViewModel
         {
             Status = open ? "open" : "done",
             Open = await db.DataRequests.CountAsync(item => item.RequestType == "Delete" && (item.Status == DataRequestStatus.Pending || item.Status == DataRequestStatus.Processing), cancellationToken),
-            Rows = await rows.OrderBy(item => item.RequestedAt).Take(100)
+            Pages = pages,
+            Rows = await rows.OrderBy(item => item.RequestedAt).ThenBy(item => item.Id).Page(pages)
                 .Select(item => new DataRequestRow(item.Id, item.RequestType, item.Status, item.ChildName, item.ChildProfileId, item.DecisionNote, item.RequestedAt, item.CompletedAt,
                     item.Parent.Email, item.ProcessedBy != null ? item.ProcessedBy.Email : null))
                 .ToListAsync(cancellationToken)

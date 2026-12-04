@@ -200,16 +200,74 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
         var activity = await StartAsync(db, kid, id, cancellationToken);
         // The server counts the sections itself, so a tampered form cannot skip ahead.
-        var sections = (await SectionsAsync(db, id, cancellationToken)).Count;
-        if (activity.Status != "Completed" && sections > 0)
+        var sections = await SectionsAsync(db, id, cancellationToken);
+        if (CurrentIndex(activity, sections.Count) is { } current)
         {
-            // Progress only moves forward, one section per step.
-            // Stored percentages are rounded (1 of 3 parts = 33), so round back to whole parts.
-            var done = Math.Min(sections, (int)Math.Round(activity.ProgressPercent * sections / 100.0) + 1);
-            activity.ProgressPercent = Math.Max(activity.ProgressPercent, Math.Min(100, (int)Math.Round(done * 100.0 / sections)));
-            activity.UpdatedAt = DateTime.UtcNow;
+            // A question in the video is passed by answering it (Answer below), not by "next".
+            if (sections[current].Kind == "Checkpoint")
+            {
+                TempData["Kid"] = "Con trả lời câu hỏi để xem tiếp video nhé.";
+                return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+            }
+            Advance(activity, sections.Count);
             await db.SaveChangesAsync(cancellationToken);
         }
+        return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+    }
+
+    // A question placed in a video: a right answer opens the next stretch of the video; a wrong one shows the
+    // explanation and the child tries again (they can watch the stretch above once more first).
+    [HttpPost("kids-lesson/{id:int}/answer")]
+    public async Task<IActionResult> Answer(int id, [FromForm] int? option, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
+        if (await GateAsync(db, kid, cancellationToken) is { } stop) return stop;
+        if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        var activity = await StartAsync(db, kid, id, cancellationToken);
+        var sections = await SectionsAsync(db, id, cancellationToken);
+        if (CurrentIndex(activity, sections.Count) is not { } current || sections[current].Checkpoint is not { } question)
+            return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+        if (option is null || question.Options.All(item => item.Id != option))
+        {
+            TempData["Kid"] = "Con chọn một đáp án rồi bấm Trả lời nhé.";
+            return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+        }
+        var right = await db.QuestionOptions.AnyAsync(item => item.Id == option && item.QuestionId == question.QuestionId && item.IsCorrect, cancellationToken);
+        if (!right)
+        {
+            TempData["CheckpointWrong"] = option;
+            return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+        }
+        Advance(activity, sections.Count);
+        await db.SaveChangesAsync(cancellationToken);
+        TempData["Kid"] = "Đúng rồi! Con xem tiếp video nhé.";
+        return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+    }
+
+    // After a wrong answer and its explanation the child may go on without answering again. The form sends back the
+    // wrong option, so skipping needs an actual (wrong) answer to the current question, not just a click.
+    [HttpPost("kids-lesson/{id:int}/skip")]
+    public async Task<IActionResult> Skip(int id, [FromForm] int? option, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
+        if (await GateAsync(db, kid, cancellationToken) is { } stop) return stop;
+        if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        var activity = await StartAsync(db, kid, id, cancellationToken);
+        var sections = await SectionsAsync(db, id, cancellationToken);
+        if (CurrentIndex(activity, sections.Count) is not { } current || sections[current].Checkpoint is not { } question)
+            return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+        var answeredWrong = option is { } picked && question.Options.Any(item => item.Id == picked)
+            && await db.QuestionOptions.AnyAsync(item => item.Id == picked && item.QuestionId == question.QuestionId && !item.IsCorrect, cancellationToken);
+        if (!answeredWrong)
+        {
+            TempData["Kid"] = "Con trả lời câu hỏi trước nhé.";
+            return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
+        }
+        Advance(activity, sections.Count);
+        await db.SaveChangesAsync(cancellationToken);
+        TempData["Kid"] = "Không sao, con xem tiếp video nhé. Lần sau con sẽ làm đúng!";
         return Redirect(Url.Action(nameof(Lesson), new { id }) + "#current");
     }
 
@@ -315,7 +373,8 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     }
 
     [HttpGet("kids-search")]
-    public async Task<IActionResult> Search(string? q, CancellationToken cancellationToken)
+    // 10 results a page; only the first page is a new search, so turning pages does not fill the parent's search history.
+    public async Task<IActionResult> Search(string? q, int page = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
@@ -329,14 +388,18 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         var keywords = await db.BlockedKeywords.AsNoTracking().Where(item => item.ParentId == null || item.ParentId == parentId)
             .Select(item => item.Keyword).ToListAsync(cancellationToken);
         var blocked = keywords.Any(keyword => term.Contains(keyword, StringComparison.OrdinalIgnoreCase));
-        var results = blocked ? [] : await Cards(db, kid, KidContext.Openable(db, kid).Where(lesson => lesson.Title.Contains(term)
+        var matching = KidContext.Openable(db, kid).Where(lesson => lesson.Title.Contains(term)
                 || (lesson.Summary != null && lesson.Summary.Contains(term))
                 || lesson.Subject.Name.Contains(term)
-                || lesson.LessonTags.Any(link => link.Tag.Name.Contains(term))))
-            .Take(30).ToListAsync(cancellationToken);
-        db.SearchLogs.Add(new SearchLog { ChildProfileId = kid.Id, Query = term, ResultCount = results.Count, WasBlocked = blocked, CreatedAt = DateTime.UtcNow });
-        await db.SaveChangesAsync(cancellationToken);
-        return View(new KidSearchViewModel { Q = term, Blocked = blocked, Results = results });
+                || lesson.LessonTags.Any(link => link.Tag.Name.Contains(term)));
+        var pages = Paging.Of(blocked ? 0 : await matching.CountAsync(cancellationToken), page);
+        var results = blocked ? [] : await Cards(db, kid, matching).Page(pages).ToListAsync(cancellationToken);
+        if (pages.Page == 1)
+        {
+            db.SearchLogs.Add(new SearchLog { ChildProfileId = kid.Id, Query = term, ResultCount = pages.Total, WasBlocked = blocked, CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        return View(new KidSearchViewModel { Q = term, Blocked = blocked, Results = results, Pages = pages });
     }
 
     // US-38: starts an attempt, or resumes the open one so a reload does not restart the clock.
@@ -631,14 +694,38 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         var contents = await db.LessonContents.AsNoTracking().Where(content => content.LessonId == lessonId)
             .OrderBy(content => content.SortOrder).ThenBy(content => content.Id).Select(content => new
             {
-                content.ContentKind, content.Title, content.Body, content.FileUrl, content.FileName,
+                content.Id, content.ContentKind, content.Title, content.Body, content.FileUrl, content.FileName,
+                DurationSec = content.SourceVideo != null ? content.SourceVideo.DurationSec : null,
                 VideoId = content.SourceVideo != null && content.SourceVideo.Status == "Approved" && content.SourceVideo.Platform == "YouTube"
                     && (!content.SourceVideo.SourceVideoSources.Any() || content.SourceVideo.SourceVideoSources.Any(link => link.Source.Status == "Approved"))
                     && !content.SourceVideo.SourceVideoSources.Any(link => link.Source.ParentSources.Any(choice => choice.ParentId == parentId && choice.Status == "Blocked"))
                     ? content.SourceVideo.VideoId : null
             }).ToListAsync(cancellationToken);
-        return contents.Where(content => content.ContentKind != "Video" || (content.VideoId is not null && SourceUrl.EmbedId().IsMatch(content.VideoId)))
-            .Select(content => new LibraryContent(content.ContentKind, content.Title, content.Body, content.VideoId, content.FileUrl, content.FileName)).ToList();
+        var shown = contents.Where(content => content.ContentKind != "Video" || (content.VideoId is not null && SourceUrl.EmbedId().IsMatch(content.VideoId))).ToList();
+        // A video with questions placed in it becomes several parts: a stretch of video, a question, the next stretch, ...
+        var checkpoints = await VideoCheckpointService.ForKidAsync(db, lessonId,
+            shown.Where(content => content.ContentKind == "Video").Select(content => content.Id).ToList(), cancellationToken);
+        return shown.SelectMany(content =>
+        {
+            var part = new LibraryContent(content.ContentKind, content.Title, content.Body, content.VideoId, content.FileUrl, content.FileName);
+            return checkpoints.TryGetValue(content.Id, out var moments) ? VideoCheckpointService.Split(part, moments, content.DurationSec) : [part];
+        }).ToList();
+    }
+
+    // The part the child is on: the first one not finished yet, or null when the lesson is done.
+    private static int? CurrentIndex(LessonActivity activity, int sections)
+    {
+        if (activity.Status == "Completed" || sections == 0) return null;
+        var done = (int)Math.Round(activity.ProgressPercent * sections / 100.0);
+        return done < sections ? done : null;
+    }
+
+    // Progress only moves forward, one part per step. Stored percentages are rounded (1 of 3 parts = 33), so round back to whole parts.
+    private static void Advance(LessonActivity activity, int sections)
+    {
+        var done = Math.Min(sections, (int)Math.Round(activity.ProgressPercent * sections / 100.0) + 1);
+        activity.ProgressPercent = Math.Max(activity.ProgressPercent, Math.Min(100, (int)Math.Round(done * 100.0 / sections)));
+        activity.UpdatedAt = DateTime.UtcNow;
     }
 
     // The first visit records the lesson as started and moves a waiting assignment to in progress.

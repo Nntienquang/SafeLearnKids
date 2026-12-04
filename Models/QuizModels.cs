@@ -136,6 +136,8 @@ public class QuestionBankViewModel
     public IReadOnlyList<QuizRow> Quizzes { get; init; } = [];
     public int PendingTotal { get; init; }
     public bool AiConfigured { get; init; }
+    public PageInfo LessonPages { get; init; } = Paging.Of(0, 1);
+    public PageInfo QuestionPages { get; init; } = Paging.Of(0, 1);
 }
 
 public record SubjectRowOption(int Id, string Name);

@@ -53,6 +53,9 @@ builder.Services.AddHttpClient<GeminiClient>(client => client.Timeout = TimeSpan
 builder.Services.AddScoped<QuestionSuggester>();
 builder.Services.AddScoped<SourceAssessor>();
 builder.Services.AddScoped<KidExplainer>();
+// AI for parents: their own key (checked once against the provider when saved) or credits on the system key.
+builder.Services.AddHttpClient(ParentAiService.VerifyClient, client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddScoped<ParentAiService>();
 builder.Services.AddSingleton<AccountEmailQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<AccountEmailQueue>());
 

@@ -41,12 +41,4 @@
         <div class="empty">@(Model.UnreadOnly ? "Không có thông báo chưa đọc." : "Chưa có thông báo nào.")</div>
     }
 </div>
-@if (Model.TotalPages > 1)
-{
-    <nav class="sl-row" style="gap:8px;justify-content:center;margin-top:16px" aria-label="Phân trang">
-        @for (var p = 1; p <= Model.TotalPages; p++)
-        {
-            <a class="sl-btn sl-btn-sm @(p == Model.Page ? "sl-btn-p" : "")" asp-action="Index" asp-route-page="@p" asp-route-unread="@(Model.UnreadOnly ? "true" : null)" aria-current="@(p == Model.Page ? "page" : null)">@p</a>
-        }
-    </nav>
-}
+<partial name="_Pager" model="new PagerModel(Paging.Of(Model.Matching, Model.Page))" />

@@ -1,0 +1,16 @@
+@model VideoCheckpointEditorViewModel
+@{
+    ViewData["Title"] = "Câu hỏi giữa video: " + Model.LessonTitle;
+    ViewData["Page"] = "admin-lesson-sql";
+    ViewData["Nav"] = "lesson";
+    ViewData["Crumb"] = Html.Raw("""Quản trị · Nội dung""");
+    ViewData["Heading"] = "Câu hỏi giữa video";
+    ViewData["Sub"] = Model.LessonTitle + " · " + Model.VideoTitle;
+}
+@section Actions {
+<a class="sl-btn" href="@Model.BackUrl"><i class="ic ic-arrowl"></i>Về bài học</a>
+}
+<partial name="_VideoCheckpointEditor" model="Model" />
+@section Scripts {
+<script src="~/js/video-checkpoints.js" asp-append-version="true"></script>
+}

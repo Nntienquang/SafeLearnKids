@@ -22,10 +22,10 @@ public class SourcesController(AccountActivityLog activity, IServiceProvider ser
     private string ParentId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     [HttpGet("sources")]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(int page = 1, int gpage = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
-        return View(await ModelAsync(db, new SourceFormViewModel(), cancellationToken));
+        return View(await ModelAsync(db, new SourceFormViewModel(), cancellationToken, page, gpage));
     }
 
     [HttpPost("sources/{id:int}/block")]
@@ -109,18 +109,24 @@ public class SourcesController(AccountActivityLog activity, IServiceProvider ser
         return RedirectToAction(nameof(Index));
     }
 
-    private async Task<FamilySourcesViewModel> ModelAsync(SafeLearnDbContext db, SourceFormViewModel suggest, CancellationToken cancellationToken)
+    private async Task<FamilySourcesViewModel> ModelAsync(SafeLearnDbContext db, SourceFormViewModel suggest, CancellationToken cancellationToken, int page = 1, int suggestionPage = 1)
     {
         var parentId = ParentId;
+        var approved = db.ContentSources.AsNoTracking().Where(source => source.Status == SourceStatus.Approved);
+        var mine = db.ContentSources.AsNoTracking().Where(source => source.SuggestedById == parentId);
+        var sourcePages = Paging.Of(await approved.CountAsync(cancellationToken), page);
+        var suggestionPages = Paging.Of(await mine.CountAsync(cancellationToken), suggestionPage);
         return new FamilySourcesViewModel
         {
             Suggest = suggest,
-            Sources = await db.ContentSources.AsNoTracking().Where(source => source.Status == SourceStatus.Approved).OrderBy(source => source.Name)
+            SourcePages = sourcePages,
+            SuggestionPages = suggestionPages,
+            Sources = await approved.OrderBy(source => source.Name).ThenBy(source => source.Id).Page(sourcePages)
                 .Select(source => new FamilySourceRow(source.Id, source.Name, source.Platform, source.Url,
                     source.SourceVideoSources.Count(link => link.SourceVideo.Status == VideoStatus.Approved),
                     source.ParentSources.Any(link => link.ParentId == parentId && link.Status == "Blocked")))
                 .ToListAsync(cancellationToken),
-            Suggestions = await db.ContentSources.AsNoTracking().Where(source => source.SuggestedById == parentId).OrderByDescending(source => source.CreatedAt).Take(20)
+            Suggestions = await mine.OrderByDescending(source => source.CreatedAt).ThenByDescending(source => source.Id).Page(suggestionPages)
                 .Select(source => new SuggestionRow(source.Name, source.Platform, source.Url, source.Status, source.ReviewNote, source.CreatedAt))
                 .ToListAsync(cancellationToken)
         };

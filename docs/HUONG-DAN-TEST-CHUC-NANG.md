@@ -84,6 +84,9 @@ py scripts\smoke-<ten>.py
 | 6 | `smoke-quiz.py`, `smoke-ai.py` (AI qua server Claude giả: đánh giá nguồn, gợi ý câu hỏi, giải thích cách khác, bài nên ôn lại, nút đọc to) |
 | 7 | `smoke-progress.py` |
 | 8 | `smoke-reports.py` (chạy khoảng 3–4 phút), `smoke-home.py` |
+| Mở rộng | `smoke-video-checkpoints.py` (câu hỏi giữa video), `smoke-parent-ai.py` (key riêng, lượt và gói AI, qua server AI giả), `smoke-paging.py` (phân trang 10 dòng mọi danh sách) |
+
+Máy đã đặt `Ai:ApiKey` thật trong user-secrets thì chạy `smoke-quiz.py` với key để trống (`$env:Ai__ApiKey=' '` trong PowerShell), vì test này kiểm tra bộ gợi ý offline; gọi AI thật sẽ quá thời gian chờ của test.
 
 Chụp màn hình kết quả để đưa vào báo cáo.
 
@@ -108,6 +111,7 @@ Chụp màn hình kết quả để đưa vào báo cáo.
 | | Tiến độ và lộ trình | `/progress` |
 | | Báo cáo tuần | `/weekly` |
 | Tài khoản | Thông báo | `/notifications` |
+| | Trợ lý AI (key riêng, lượt, mua gói) | `/ai-settings` |
 | | Quyền riêng tư | `/privacy` |
 | | Cài đặt | `/settings` |
 
@@ -513,6 +517,218 @@ Ca lỗi: đăng nhập phụ huynh B, bài riêng của A không hiện; A sử
 
 ---
 
+## Mở rộng: câu hỏi trắc nghiệm giữa video (soạn tay)
+
+Người soạn (admin với bài chuẩn, phụ huynh với bài của gia đình) đặt câu trắc nghiệm vào các **mốc thời gian** của một video. Bé xem video tới mốc thì phải làm câu hỏi: đúng thì mở đoạn video tiếp theo; sai thì xem giải thích chi tiết rồi **thử lại** hoặc **bỏ qua**.
+
+### Chuẩn bị
+- 1 bài có **phần Video** (video đã duyệt, nên có thời lượng để kiểm tra mốc vượt quá video).
+- Bài có **ít nhất 2 câu trắc nghiệm đã duyệt** (có giải thích). Admin: `/admin-questions`, chọn trạng thái Đã duyệt. Phụ huynh: mục "Câu hỏi cho bé" trong trang soạn bài.
+- Bài ở trạng thái bé học được, bé đúng lớp và môn.
+
+### Luồng chính
+
+**A. Soạn mốc câu hỏi**
+1. Admin `/admin-lesson/{id}` hoặc phụ huynh `/family-lessons/{id}` → ở dòng phần Video bấm **"Câu hỏi giữa video"**.
+2. Trang mở video. Phát tới chỗ muốn hỏi → **"Lấy thời điểm đang phát"** (video tự dừng, ô thời điểm điền sẵn, ví dụ `1:30`). Không dùng nút thì gõ tay `phút:giây`.
+3. Chọn câu ở ô **"Câu hỏi"** → **"Đặt câu hỏi"**. Cột phải **"Thứ tự bé học"** hiện: *Xem video 0:00–1:30 → câu hỏi → Xem video 1:30–hết*.
+4. Đặt thêm câu thứ 2 (ví dụ `3:00`). Bấm chip `1:30` ở cột phải → video tua về gần mốc đó để xem lại.
+5. **"Gỡ khỏi video"** (thùng rác) → câu hỏi vẫn còn trong bài, chỉ không dừng video nữa.
+6. Về trang soạn bài: nút ghi **"Câu hỏi giữa video (2)"**.
+
+**B. Bé học**
+1. Bé mở bài → Phần 1 là **"Video · đoạn 1/3 (0:00–1:30)"**, video tự dừng ở 1:30. Các phần sau bị khóa.
+2. **"Con xong phần này rồi"** → Phần 2 **"Câu hỏi nhanh"** hiện câu hỏi và các đáp án.
+3. Chọn **đáp án đúng** → **"Trả lời"** → "Đúng rồi! Con xem tiếp video nhé.", mở **đoạn 2/3 (1:30–3:00)**.
+4. Ở câu tiếp theo chọn **đáp án sai** → khung giải thích: **"Đáp án đúng: …"**, **"Vì sao: …"** (giải thích của câu), **"Nói cách khác: …"** (nếu admin đã soạn giải thích cho bé), link **"Xem lại đoạn video phía trên"**; đáp án vừa chọn có viền đỏ.
+5. Bé chọn: **"Thử lại"** (chọn lại đáp án) hoặc **"Bỏ qua, xem tiếp video"** → "Không sao, con xem tiếp video nhé…", mở đoạn cuối.
+6. Xem hết đoạn cuối → nút **"Con học xong rồi"** bấm được. Câu đã qua ghi "Con đã làm câu này".
+
+### Bảng test case
+
+| Mã | Vai | Thao tác | Kết quả mong đợi |
+|---|---|---|---|
+| VC-01 | Admin / PH | Trang soạn bài, phần Video | Có nút "Câu hỏi giữa video"; phần Bài đọc/PDF/Ảnh không có |
+| VC-02 | Admin / PH | Mở trang câu hỏi giữa video | Thấy video, ô thời điểm, danh sách câu đã duyệt của **chính bài này** |
+| VC-03 | PH | Bài chưa có câu đã duyệt | Báo "Bài chưa có câu hỏi trắc nghiệm nào đã duyệt" + link "Soạn câu hỏi mới" |
+| VC-04 | Admin / PH | Đặt câu ở `1:30` | Lưu, thông báo "Đã đặt câu hỏi tại 1:30", cột phải cập nhật thứ tự |
+| VC-05 | Admin / PH | Nhập thời điểm `abc` hoặc `0:00` | Báo "Nhập thời điểm dạng phút:giây", không lưu |
+| VC-06 | Admin / PH | Video dài 5:00, nhập `6:00` | Báo "Video chỉ dài 5:00…", không lưu |
+| VC-07 | Admin / PH | Đặt cùng một câu lần 2 | Báo "Câu hỏi này đã được đặt trong video rồi" (câu đã đặt cũng không còn trong ô chọn) |
+| VC-08 | Admin / PH | Đã có câu ở `1:30`, đặt câu khác ở `1:35` | Báo "Hai câu hỏi cần cách nhau ít nhất 10 giây" |
+| VC-09 | Admin / PH | Đặt câu thứ 9 trong 1 video | Báo tối đa 8 câu mỗi video |
+| VC-10 | Admin / PH | "Lấy thời điểm đang phát" khi chưa phát video | Ô thời điểm nhắc "Hãy phát video trước" |
+| VC-11 | Admin / PH | Gỡ 1 câu khỏi video | Câu biến khỏi video nhưng vẫn còn trong danh sách câu hỏi của bài |
+| VC-12 | PH | Xóa câu hỏi đã đặt vào video (mục "Câu hỏi cho bé") | Mốc của câu đó cũng tự mất |
+| VC-13 | PH | Xóa phần Video | Các mốc của video đó cũng tự mất |
+| VC-14 | PH B | Mở link `/family-lessons/{id-của-A}/contents/{x}/checkpoints` | 404, và gửi form đặt câu cũng không lưu |
+| VC-15 | PH | Mở link `/admin-lesson/{id}/contents/{x}/checkpoints` | Không vào được (chỉ admin) |
+| VC-16 | PH | Đặt/gỡ câu trong bài đã chia sẻ cộng đồng | Bài quay về "Chờ duyệt" như khi sửa nội dung khác |
+| VC-17 | Bé | Mở bài có 2 mốc (1:30, 3:00) | 5 phần: đoạn 1/3, câu hỏi, đoạn 2/3, câu hỏi, đoạn 3/3; chỉ đoạn 1 mở |
+| VC-18 | Bé | Xem đoạn 1 | Video dừng ở 1:30 (chỉ phát 0:00–1:30) |
+| VC-19 | Bé | Tới phần câu hỏi, gửi "Con xong phần này rồi" (sửa form/gọi thẳng `/next`) | Không qua được: "Con trả lời câu hỏi để xem tiếp video nhé" |
+| VC-20 | Bé | Bấm "Trả lời" không chọn đáp án | Trình duyệt bắt chọn; nếu gửi thẳng thì "Con chọn một đáp án rồi bấm Trả lời nhé" |
+| VC-21 | Bé | Trả lời đúng | "Đúng rồi!", mở đoạn kế tiếp phát từ 1:30 tới 3:00 |
+| VC-22 | Bé | Trả lời sai | Khung giải thích có đáp án đúng, "Vì sao", "Nói cách khác" (nếu có), link xem lại đoạn trên, nút Bỏ qua; nút trả lời đổi thành "Thử lại" |
+| VC-23 | Bé | Sai rồi "Thử lại" bằng đáp án đúng | Mở đoạn tiếp theo |
+| VC-24 | Bé | Sai rồi "Bỏ qua, xem tiếp video" | Mở đoạn tiếp theo, lời động viên |
+| VC-25 | Bé | Gọi thẳng `/kids-lesson/{id}/skip` khi chưa trả lời, hoặc gửi kèm đáp án đúng / đáp án của câu khác | Không bỏ qua được: "Con trả lời câu hỏi trước nhé" |
+| VC-26 | Bé | Gửi đáp án của câu hỏi khác vào "Trả lời" | Không được tính, tiến độ không đổi |
+| VC-27 | Bé | Đóng bài giữa chừng rồi mở lại | Học tiếp đúng phần đang dở (đoạn video hoặc câu hỏi) |
+| VC-28 | Bé | Học hết các phần | "Con học xong rồi" bấm được, tiến độ 100% |
+| VC-29 | Bé | Câu hỏi bị admin đưa về Nháp/Lưu trữ, hoặc video bị chặn | Câu đó không còn chặn video; video bị chặn thì cả phần không hiện |
+| VC-30 | Admin | Bài chuẩn: đặt câu ở `0:45` | Lưu, có ghi nhật ký hoạt động "AddVideoCheckpoint" |
+
+### Giải thích nghiệp vụ
+- **Câu hỏi được soạn tay và duyệt trước**: mốc chỉ nhận câu **đã duyệt** của chính bài đó, có ≥ 2 đáp án và đúng 1 đáp án đúng, nên không có nội dung chưa kiểm tra nào tới tay trẻ.
+- **Video được cắt bằng tham số `start`/`end` của YouTube**: không tải hay lưu lại video, vẫn chỉ phát video đã duyệt.
+- **Server quyết định tiến độ**: bé chỉ qua được phần câu hỏi bằng cách trả lời đúng, hoặc sau khi đã trả lời sai thì bấm bỏ qua (server kiểm tra đáp án gửi kèm đúng là đáp án sai của câu đang hỏi). Trình duyệt không biết đáp án đúng trước khi bé trả lời.
+- **Giới hạn**: tối đa 8 câu/video, cách nhau ≥ 10 giây, để bé không bị ngắt quãng liên tục.
+- **Dữ liệu**: bảng `VideoCheckpoints` (phần video, giây, câu hỏi), app tự tạo khi khởi động (`Services/SchemaUpdater.cs`). Xóa phần video hoặc xóa câu hỏi thì mốc tự xóa theo.
+
+### Test tự động
+`py scripts/smoke-video-checkpoints.py` (build trước; tự tạo và tự dọn dữ liệu riêng): **35/35 PASS**. Bao phủ VC-01–09, 11–15, 17, 19–26, 28, 30. Các ca còn lại (VC-10 nút lấy thời điểm, VC-16, VC-18 video tự dừng, VC-27, VC-29) kiểm tra bằng tay trên trình duyệt.
+
+---
+
+## Mở rộng: Trợ lý AI cho phụ huynh (key riêng và gói lượt AI)
+
+Phụ huynh dùng AI theo **thứ tự**: **key riêng** của mình (Gemini hoặc Anthropic) → **lượt AI** trên key của hệ thống (tặng 5 lượt, mua thêm theo gói) → **bộ gợi ý cục bộ** (không dùng AI). Tính năng AI đầu tiên cho phụ huynh: **"AI gợi ý câu hỏi"** trong trang soạn bài của gia đình.
+
+### Chuẩn bị
+- Có key AI của hệ thống (`Ai:ApiKey`) thì mới bán gói lượt. Không có thì trang báo "tạm chưa bán gói lượt", phụ huynh vẫn dùng được key riêng.
+- Một key Gemini thật để thử key riêng (miễn phí ở https://aistudio.google.com/apikey), hoặc chạy test tự động (dùng server AI giả).
+- 1 bài của gia đình có **bài đọc** (AI soạn câu hỏi dựa vào chữ của bài đọc).
+
+### Luồng chính
+
+**A. Xem trạng thái**: Phụ huynh → menu **"Trợ lý AI"** (`/ai-settings`): thẻ "Key riêng" (Chưa có / `Gemini ••••abcd`), "Lượt AI còn lại", khung nhập key, các gói, đơn mua và lịch sử dùng AI.
+
+**B. Dùng lượt (không có key)**
+1. `/family-lessons/{id}` → mục "Câu hỏi cho bé" → khung **"AI gợi ý câu hỏi từ bài đọc"** ghi "Còn 5 lượt AI…" → chọn số câu → **"Gợi ý"**.
+2. Thông báo "AI gợi ý 3 câu, đã dùng 1 lượt", bên dưới hiện các **câu AI gợi ý (chưa lưu, bé chưa thấy)** dưới dạng form điền sẵn → sửa nếu cần → **"Thêm câu này"** cho từng câu muốn dùng.
+
+**C. Key riêng**
+1. `/ai-settings` → dán key → **"Kiểm tra và lưu key"**. Hệ thống hỏi thử nhà cung cấp (không tốn phí); key đúng mới lưu, lưu dạng **mã hóa**, chỉ hiện 4 ký tự cuối.
+2. Bấm "Gợi ý" ở trang soạn bài → thông báo "AI (key riêng) gợi ý…", **không trừ lượt**.
+3. **"Xóa key"** → quay về dùng lượt.
+
+**D. Mua gói lượt (thanh toán mô phỏng)**
+1. `/ai-settings` → **"Mua gói"** (Gói nhỏ 20 lượt 19.000 đ, Gói gia đình 100 lượt 79.000 đ, Gói nhiều con 300 lượt 199.000 đ).
+2. Trang **"Thanh toán đơn #…"** (ghi rõ là mô phỏng) → **"Xác nhận thanh toán (mô phỏng)"** → cộng lượt, có thông báo "Đã cộng lượt AI". Hoặc **"Hủy đơn"**.
+
+### Bảng test case
+
+| Mã | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| PAI-01 | Chưa đăng nhập, mở `/ai-settings` | Chuyển sang đăng nhập |
+| PAI-02 | Phụ huynh mới mở "Trợ lý AI" | 5 lượt miễn phí, chưa có key, thấy 3 gói |
+| PAI-03 | Xem menu phụ huynh | Có mục "Trợ lý AI" |
+| PAI-04 | Mở trang soạn bài của gia đình | Có khung "AI gợi ý câu hỏi từ bài đọc" và dòng cho biết sẽ dùng gì (key riêng / còn N lượt / bộ cục bộ) |
+| PAI-05 | Không key, còn lượt, bấm "Gợi ý" | AI dùng key hệ thống, trừ 1 lượt, câu gợi ý hiện thành form "Thêm câu này" |
+| PAI-06 | Không bấm "Thêm câu này" | Không có câu nào được lưu vào bài |
+| PAI-07 | Tải lại trang soạn bài | Các câu gợi ý biến mất (chỉ hiện 1 lần) |
+| PAI-08 | Sửa rồi "Thêm câu này" | Câu được thêm vào "Câu hỏi cho bé" |
+| PAI-09 | Xem "Lần dùng AI gần đây" | Ghi "Gợi ý câu hỏi · Lượt của gói · tên model" |
+| PAI-10 | AI lỗi/bận khi đang dùng lượt | Báo lỗi kèm "Lượt AI đã được hoàn lại", số lượt không đổi |
+| PAI-11 | Nhập key `abc` hoặc key có dấu cách | "Key không đúng dạng", không lưu |
+| PAI-12 | Nhập key Gemini sai/đã thu hồi | "Nhà cung cấp AI từ chối key này", không lưu |
+| PAI-13 | Nhập key `sk-ant-…` sai | Kiểm tra với Anthropic, bị từ chối, không lưu |
+| PAI-14 | Nhập key đúng | Lưu mã hóa trong SQL (không có key gốc), chỉ lưu 4 ký tự cuối và nhà cung cấp |
+| PAI-15 | Xem lại trang | Key hiện dạng `Gemini ••••abcd`, không bao giờ hiện đầy đủ |
+| PAI-16 | Có key, bấm "Gợi ý" | Dùng key riêng, số lượt không đổi |
+| PAI-17 | Key riêng hết hạn mức/lỗi | "Chưa gọi được AI bằng key riêng của bạn…", không trừ lượt |
+| PAI-18 | Xem nhật ký hoạt động (SQL `AuditLogs`) | Ghi "SaveAiKey · Gemini", không có key |
+| PAI-19 | "Xóa key" | Key bị xóa |
+| PAI-20 | Bấm "Gợi ý" sau khi xóa key | Quay lại trừ lượt |
+| PAI-21 | Hết lượt, không key, bấm "Gợi ý" | Dùng bộ gợi ý cục bộ, không gọi AI, lượt không âm, thông báo gợi ý thêm key/mua lượt |
+| PAI-22 | Gửi mua gói không tồn tại (sửa form) | Không tạo đơn |
+| PAI-23 | "Mua gói" Gói nhỏ | Tạo đơn "Chờ thanh toán" 20 lượt / 19.000 đ (giá lấy ở server), mở trang thanh toán |
+| PAI-24 | Xem trang thanh toán | Ghi rõ "mô phỏng", không thu tiền thật |
+| PAI-25 | Phụ huynh B mở link thanh toán của A | 404 |
+| PAI-26 | Phụ huynh B gửi "thanh toán" đơn của A | Không cộng lượt cho ai |
+| PAI-27 | "Xác nhận thanh toán" | Đơn "Đã thanh toán", cộng 20 lượt |
+| PAI-28 | Gửi thanh toán đơn đó lần 2 | Không cộng thêm |
+| PAI-29 | Xem chuông thông báo | "Đã cộng lượt AI" |
+| PAI-30 | "Hủy đơn" rồi thử thanh toán | Đơn "Đã hủy", không cộng lượt |
+| PAI-31 | Dùng AI sau khi mua | Trừ vào lượt đã mua |
+| PAI-32 | Phụ huynh B gửi "Gợi ý" cho bài của A | 404 |
+| PAI-33 | Xem log của app | Không có key hệ thống lẫn key riêng |
+| PAI-34 | Hệ thống không có `Ai:ApiKey`, mở "Trợ lý AI" | "Tạm chưa bán gói lượt", không có nút mua |
+| PAI-35 | Gửi thẳng form mua gói khi hệ thống không có key | Server từ chối, không tạo đơn |
+| PAI-36 | Hệ thống không có key, phụ huynh không có key | Dùng bộ gợi ý cục bộ, không trừ lượt |
+| PAI-37 | Hệ thống không có key, phụ huynh có key | AI vẫn chạy bằng key riêng |
+
+### Giải thích nghiệp vụ
+- **Key riêng được bảo vệ**: mã hóa bằng ASP.NET Core Data Protection (khóa ở `DataProtection:KeysPath`), chỉ giữ 4 ký tự cuối ở dạng rõ, gửi đi qua header (không nằm trong URL hay log), bé không xem được. Nếu máy chủ đổi khóa mã hóa, trang báo "nhập lại key".
+- **Lượt không bao giờ âm và không mất oan**: trừ lượt bằng một câu lệnh SQL duy nhất (`Credits > 0`), AI lỗi thì hoàn lượt; thanh toán một đơn chỉ cộng lượt một lần.
+- **Giá do server quyết định**: form chỉ gửi mã gói; số lượt và số tiền lấy từ danh sách gói ở server.
+- **AI chỉ gợi ý**: câu AI soạn không tự lưu; phụ huynh đọc, sửa và tự bấm thêm từng câu, rồi câu đó mới tới tay bé (giống quy tắc "AI không tới thẳng tay trẻ" ở Sprint 6).
+- **Thanh toán đang là mô phỏng**: bước "Xác nhận thanh toán" là chỗ sẽ gắn cổng thanh toán thật (VNPay/MoMo) khi triển khai.
+- **Dữ liệu**: bảng `ParentAiAccounts` (key mã hóa, số lượt), `AiCreditOrders` (đơn mua), `AiUsageLogs` (mỗi lần dùng AI), app tự tạo khi khởi động.
+
+### Hướng phát triển (mô hình doanh thu)
+- Gắn cổng thanh toán thật (VNPay/MoMo) thay bước "Xác nhận thanh toán (mô phỏng)".
+- Trang admin: doanh thu theo ngày/tháng, danh sách đơn mua, số lượt AI đã dùng và chi phí AI tương ứng.
+- Admin tự chỉnh gói và giá (hiện cố định trong `Models/ParentAiModels.cs`), thêm gói thuê bao theo tháng.
+- Mở rộng các tính năng AI dùng chung key/lượt: giải thích cách khác cho bé, gợi ý câu hỏi giữa video.
+
+### Test tự động
+`py scripts/smoke-parent-ai.py` (build trước; dựng **server Gemini/Anthropic giả** trên máy, không cần key thật, không tốn phí; tự dọn dữ liệu): **43/43 PASS**, bao phủ PAI-01 → PAI-37.
+
+---
+
+## Phân trang: 10 dòng một trang trên mọi danh sách
+
+Mọi danh sách dùng chung một bộ phân trang (`Models/Paging.cs`, `Views/Shared/_Pager.cshtml`): **10 dòng/trang**, dòng **"Hiển thị 11–20 / 57"**, các nút **« Đầu · ‹ Trước · 1 … 4 5 6 … 12 · Sau › · Cuối »** (trang hiện tại tô màu, hai trang hai bên, khoảng cách hiện "…").
+
+### Danh sách có phân trang
+
+| Vai | Trang | Danh sách (tham số trang) |
+|---|---|---|
+| Admin | `/admin-catalog` | Bài học (`page`) |
+| Admin | `/admin-questions` | Danh sách bài bên trái (`lpage`), câu hỏi của bài / câu chờ duyệt (`page`) |
+| Admin | `/admin-curate`, `/admin-videos` | Nguồn, video (`page`) |
+| Admin | `/admin-reports`, `/admin-community`, `/admin-lesson-requests`, `/admin-data-requests` | Báo cáo nội dung, bài chờ duyệt cộng đồng, đề xuất bài, yêu cầu xóa dữ liệu (`page`) |
+| Admin | `/admin-users`, `/admin-audit` | Tài khoản, nhật ký (`page`) |
+| Phụ huynh | `/library`, `/family-lessons`, `/notifications` | Thư viện, bài của gia đình, thông báo (`page`) |
+| Phụ huynh | `/history` | Bài đã học (`lpage`), bài tập đã làm (`apage`), tìm kiếm (`spage`), báo cáo nội dung (`rpage`) |
+| Phụ huynh | `/lesson-requests` | Đề xuất của gia đình khác (`opage`), của mình (`mpage`) |
+| Phụ huynh | `/sources` | Nguồn đã duyệt (`page`), đề xuất nguồn của mình (`gpage`) |
+| Phụ huynh | `/ai-settings` | Đơn mua lượt (`opage`), lần dùng AI (`upage`) |
+| Bé | `/kids-search` | Kết quả tìm kiếm (`page`) |
+
+Các khung "gần đây" cố ý chỉ hiện vài dòng (Top 10/15 ở `/admin-stats`, việc cần chú ý ở trang tổng quan, yêu cầu thêm giờ 7 ngày ở `/time`, "Video gần đây" ở trang nguồn có nút "Xem tất cả" sang `/admin-videos`), không phải trang danh sách nên không phân trang.
+
+### Bảng test case
+
+| Mã | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| PG-01 | Lọc rồi sang trang 2 (ví dụ `/admin-catalog?q=…`) | Link trang giữ nguyên bộ lọc, chỉ đổi số trang |
+| PG-02 | Trang 1 | Có "Sau ›" và "»" (Cuối), không có "‹ Trước" |
+| PG-03 | Trang cuối | Có "‹ Trước" và "«" (Đầu), không có "Sau ›" |
+| PG-04 | 13 dòng, mở trang 2 | Đúng 3 dòng còn lại |
+| PG-05 | Danh sách trống | Không hiện bộ phân trang, chỉ hiện thông báo trống |
+| PG-06 | Chỉ 1 trang dữ liệu | Hiện "Hiển thị 1–1 / 1", không có nút chuyển trang |
+| PG-07 → PG-25, PG-28 → PG-33 | Mỗi danh sách ở bảng trên: trang 1, trang 2, trang cuối, `page=9999`, `page=0`, `page=-3`, `page=abc` | Trang 1: "1–10 / N"; trang 2: "11–20"; trang cuối đúng phần còn lại; số trang quá lớn về trang cuối; 0, số âm, chữ về trang 1; không lỗi |
+| PG-09, PG-10 | `/admin-questions`: chọn bài ở trang 2 của danh sách bài, xem trang 2 câu hỏi | Hai danh sách phân trang riêng; link câu hỏi giữ bài đang chọn và trang của danh sách bài; tiêu đề ghi tổng số câu (không chỉ số câu trên trang) |
+| PG-20 | `/notifications?unread=true` sang trang 2 | Vẫn chỉ hiện thông báo chưa đọc |
+| PG-26, PG-27 | `/history?child=…&spage=3&rpage=2` | Mỗi danh sách giữ trang riêng; bấm trang của "Tìm kiếm" giữ bé đang xem, giữ trang của danh sách khác và cuộn về đúng danh sách (`#searches`) |
+| PG-34 | `/ai-settings?opage=2&upage=2` | Đơn mua và lần dùng AI phân trang độc lập |
+| PG-35, PG-36 | Bé tìm từ khóa có 13 bài | Trang 1 có 10 bài, dòng "13 bài phù hợp"; trang 2 có 3 bài |
+| PG-37 | Bé chuyển sang trang 2 kết quả | Không ghi thêm lượt tìm kiếm vào lịch sử của phụ huynh; lượt đã ghi giữ đủ 13 kết quả |
+| PG-38 | Xem trên điện thoại | Bộ phân trang xuống hàng, không tràn ngang (quét bằng `crawl-ui.py`) |
+
+### Nghiệp vụ
+- Đếm tổng và lấy trang làm **trên SQL** (`COUNT` + `OFFSET/FETCH`), không tải cả danh sách lên rồi mới cắt.
+- Mỗi danh sách sắp xếp có **khóa phụ là Id**, nên hai dòng cùng thời điểm không bị nhảy trang hay lặp lại giữa các trang.
+- Số trang gõ tay sai (0, âm, chữ, quá lớn) không báo lỗi mà về trang gần nhất hợp lệ.
+
+### Test tự động
+`py scripts/smoke-paging.py` (tự tạo hơn 10 dòng cho mỗi danh sách, so tổng với SQL, tự dọn dữ liệu): **152/152 PASS**. Riêng danh sách "Bài tập đã làm" ở `/history` (`apage`) dùng cùng bộ phân trang nhưng test không tạo đủ 11 lượt làm bài, nên kiểm tra bằng tay.
+
+---
+
 ## 9. Gặp vướng khi demo: nguyên nhân và cách gỡ
 
 | Hiện tượng | Nguyên nhân thường gặp | Cách gỡ |
@@ -559,7 +775,41 @@ Kết thúc mỗi demo nên mở `/admin-audit` để chứng minh thao tác đ�
 
 ---
 
-## 11. Kết quả kiểm thử toàn bộ luồng (25/11/2026)
+## 11. Kết quả kiểm thử toàn bộ luồng
+
+### Lần chạy mới nhất (05/12/2026), sau khi thêm câu hỏi giữa video, Trợ lý AI cho phụ huynh và phân trang 10 dòng
+
+Chạy lần lượt toàn bộ test tự động trên DB dev (SQL Server thật, HTTP thật vào app). Key AI hệ thống để trống để không bộ nào gọi AI thật; các bộ kiểm tra AI tự dựng server AI giả.
+
+**A. 18 bộ test tự động: 18/18 bộ đạt, 1.226 kiểm tra PASS, 0 FAIL.**
+
+| Sprint | Bộ test | PASS |
+|---|---|---|
+| 1. Tài khoản, phân quyền | `smoke-sql-auth` / `check-auth-regressions` / `smoke-admin-users` / `smoke-child-access` / `smoke-pin` | 72 / 82 / 137 / 43 / 68 |
+| 2. Môn học, bài học | `smoke-catalog` / `smoke-family` | 68 / 60 |
+| 3. Nguồn nội dung an toàn | `smoke-sources` | 87 |
+| 4. Hoạt động học của trẻ | `smoke-learning` | 59 |
+| 5. Thời gian học, giám sát | `smoke-time` | 56 |
+| 6. Câu hỏi, bài tập | `smoke-quiz` / `smoke-ai` | 69 / 40 |
+| 7. Tiến độ, thành tích | `smoke-progress` | 62 |
+| 8. Thống kê, thông báo, dữ liệu | `smoke-reports` / `smoke-home` | 72 / 21 |
+| Mở rộng: câu hỏi giữa video | `smoke-video-checkpoints` (VC-01 → VC-30) | 35 |
+| Mở rộng: Trợ lý AI phụ huynh | `smoke-parent-ai` (PAI-01 → PAI-37) | 43 |
+| Phân trang 10 dòng (mọi danh sách) | `smoke-paging` (PG-01 → PG-38) | 152 |
+
+**B. Quét toàn bộ giao diện** (`scripts/crawl-ui.py`, trình duyệt thật, 150 trang: khách 11, phụ huynh 33, bé 10, admin 96; có cả trang "Trợ lý AI", "Câu hỏi giữa video" và các trang đã phân trang): 0 lỗi server, 0 link hỏng, 0 lỗi script, 0 tài nguyên lỗi, 0 trang tràn ngang trên điện thoại.
+- Các lần quét trước có lúc báo lỗi tải ảnh/tài nguyên từ YouTube (mạng chập chờn, video giả của dữ liệu test); lần cuối 0 lỗi. Crawler nay ghi kèm URL của tài nguyên lỗi để dò nhanh.
+- 1 "nút không phản hồi" là ô lớp "3" chọn sẵn ở `/onboarding` (báo động giả, như lần trước).
+
+**Lỗi tìm ra và đã sửa trong đợt này**
+- Trang soạn bài của admin tràn ngang trên điện thoại sau khi thêm nút "Câu hỏi giữa video" → cho dòng nội dung xuống hàng.
+- `smoke-quiz` hết thời gian chờ trên máy có `Ai:ApiKey` thật (gọi Gemini thật lâu hơn 10 giây) → không phải lỗi app; chạy với key trống như hướng dẫn ở mục 0.5.
+- `smoke-parent-ai` đọc nhầm biến môi trường `AI__APIKEY` thừa trên Windows → test tự dọn các biến `Ai__` trước khi chạy.
+- Nhiều danh sách chỉ hiện N dòng đầu (20–100) hoặc hiện hết không giới hạn → thống nhất phân trang 10 dòng/trang bằng bộ phân trang chung (xem mục "Phân trang").
+
+**Cần kiểm tra bằng tay trước buổi báo cáo** (cần YouTube/AI thật, test tự động không làm được): VC-10 nút "Lấy thời điểm đang phát", VC-18 video tự dừng đúng mốc, lưu một key Gemini thật ở "Trợ lý AI" rồi bấm "AI gợi ý câu hỏi".
+
+### Lần chạy trước (25/11/2026)
 
 Lần chạy cuối, sau đợt nâng cấp (đồng bộ chạy nền, duyệt video hàng loạt, công tắc tìm kiếm lưu SQL, khóa PIN lưu SQL, US-22 dùng Claude, giải thích cách khác, bài nên ôn lại, đọc to, sửa lỗi bỏ sót câu khi làm bài).
 

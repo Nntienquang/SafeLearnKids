@@ -188,6 +188,24 @@ Mẹo đọc code nhanh:
 
 ---
 
+## Phần bổ sung theo góp ý giảng viên
+
+**Câu hỏi trắc nghiệm giữa video (soạn tay)**: admin/phụ huynh đặt câu đã duyệt vào mốc thời gian của video; bé xem tới mốc thì làm câu hỏi, đúng thì xem tiếp, sai thì xem giải thích chi tiết rồi thử lại hoặc bỏ qua.
+- Dữ liệu: bảng `VideoCheckpoints` (`Models/Entities/VideoCheckpoint.cs`, tạo trong `Services/SchemaUpdater.cs`).
+- Nghiệp vụ: `Services/VideoCheckpointService.cs` (kiểm tra mốc, cắt video thành đoạn bằng `start`/`end` của YouTube).
+- Soạn: `CatalogController.Checkpoints` (admin), `FamilyLessonsController.Checkpoints` (phụ huynh), giao diện chung `Views/Shared/_VideoCheckpointEditor.cshtml`, `wwwroot/js/video-checkpoints.js`.
+- Bé học: `LearnController.Answer` và `Skip`, `Areas/Kids/Views/Learn/Lesson.cshtml`.
+- Test: `smoke-video-checkpoints.py` (VC-01 → VC-30).
+
+**Trợ lý AI cho phụ huynh (key riêng, lượt AI, mua gói)**: AI dùng key riêng của phụ huynh trước, rồi tới lượt AI trên key hệ thống (tặng 5 lượt, mua thêm gói), cuối cùng là bộ gợi ý cục bộ.
+- Dữ liệu: `ParentAiAccounts`, `AiCreditOrders`, `AiUsageLogs` (`Models/Entities/ParentAi.cs`).
+- Nghiệp vụ: `Services/ParentAiService.cs` (mã hóa key bằng Data Protection, kiểm tra key với nhà cung cấp, trừ/hoàn lượt nguyên tử, thanh toán một lần).
+- Trang: `Parent/AiController.cs` (`/ai-settings`, trang thanh toán mô phỏng), nút "AI gợi ý câu hỏi" trong `FamilyLessonsController.SuggestQuestions`.
+- Test: `smoke-parent-ai.py` (PAI-01 → PAI-37, dùng server AI giả).
+- Hướng phát triển: cổng thanh toán thật, trang doanh thu cho admin, admin chỉnh giá gói.
+
+---
+
 ## Triển khai và kiểm thử (nếu bị hỏi)
 
 - **Deploy:** `DEPLOY.md`, `Dockerfile`, `docker-compose.yml`, `deploy/Caddyfile`, `database/*`.

@@ -80,6 +80,7 @@ public class KidSearchViewModel
     // The parent turned search off for this child (checked on the server, nothing is searched or logged).
     public bool Disabled { get; init; }
     public IReadOnlyList<KidLessonCard> Results { get; init; } = [];
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }
 
 public record KidChoice(int Id, string Name, int Grade, string Init);

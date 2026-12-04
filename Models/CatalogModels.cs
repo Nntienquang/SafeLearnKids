@@ -48,6 +48,7 @@ public static class LessonKind
         "Video" => "Video",
         "Document" => "Tài liệu PDF",
         "Image" => "Hình ảnh",
+        "Checkpoint" => "Câu hỏi nhanh",
         _ => kind
     };
 
@@ -57,6 +58,7 @@ public static class LessonKind
         "Reading" => "book",
         "Document" => "file",
         "Image" => "image",
+        "Checkpoint" => "target",
         _ => "layers"
     };
 }
@@ -168,7 +170,7 @@ public class LessonFormViewModel
     public IReadOnlyList<TagOption> KnownTags { get; set; } = [];
 }
 
-public record LessonContentRow(int Id, string Kind, string? Title, string? Detail, string? FileUrl, string? VideoStatus);
+public record LessonContentRow(int Id, string Kind, string? Title, string? Detail, string? FileUrl, string? VideoStatus, int Checkpoints = 0);
 
 public record VideoOption(int Id, string Title, int? DurationSec);
 
@@ -209,7 +211,10 @@ public class LibraryViewModel
     public IReadOnlyList<LibraryCard> Cards { get; init; } = [];
 }
 
-public record LibraryContent(string Kind, string? Title, string? Body, string? VideoId, string? FileUrl, string? FileName);
+// For the child's lesson a video with checkpoints is cut into parts: StartSec/EndSec bound a "Video" part,
+// and a "Checkpoint" part carries the question asked between two of them.
+public record LibraryContent(string Kind, string? Title, string? Body, string? VideoId, string? FileUrl, string? FileName,
+    int? StartSec = null, int? EndSec = null, KidCheckpoint? Checkpoint = null);
 
 public class LibraryDetailViewModel
 {

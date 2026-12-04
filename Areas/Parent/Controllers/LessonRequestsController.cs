@@ -15,16 +15,15 @@ namespace SafeLearnKids.Web.Areas.Parent.Controllers;
 [Authorize(Roles = "Parent")]
 public class LessonRequestsController(AccountActivityLog activity, IServiceProvider services) : Controller
 {
-    private const int OthersShown = 50;
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
     private string ParentId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     [HttpGet("lesson-requests")]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(int opage = 1, int mpage = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
-        return View(await ModelAsync(db, new LessonRequestForm(), cancellationToken));
+        return View(await ModelAsync(db, new LessonRequestForm(), cancellationToken, opage, mpage));
     }
 
     [HttpPost("lesson-requests")]
@@ -103,7 +102,7 @@ public class LessonRequestsController(AccountActivityLog activity, IServiceProvi
         return RedirectToAction(nameof(Index));
     }
 
-    private async Task<LessonRequestsViewModel> ModelAsync(SafeLearnDbContext db, LessonRequestForm form, CancellationToken cancellationToken)
+    private async Task<LessonRequestsViewModel> ModelAsync(SafeLearnDbContext db, LessonRequestForm form, CancellationToken cancellationToken, int othersPage = 1, int minePage = 1)
     {
         var parentId = ParentId;
         // Filter and sort on the entity, then project: EF cannot translate filters on the record.
@@ -114,14 +113,20 @@ public class LessonRequestsController(AccountActivityLog activity, IServiceProvi
         var subjects = await db.Subjects.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.SortOrder).ThenBy(item => item.Name)
             .Select(item => new SubjectRowOption(item.Id, item.Name)).ToListAsync(cancellationToken);
         if (form.SubjectId == 0) form.SubjectId = subjects.FirstOrDefault()?.Id ?? 0;
+        var mine = requests.Where(item => item.ParentId == parentId);
+        var others = requests.Where(item => item.ParentId != parentId && (item.Status == RequestState.Open || item.Status == RequestState.Planned));
+        var minePages = Paging.Of(await mine.CountAsync(cancellationToken), minePage);
+        var othersPages = Paging.Of(await others.CountAsync(cancellationToken), othersPage);
         return new LessonRequestsViewModel
         {
             Form = form,
             Subjects = subjects,
-            Mine = await Rows(requests.Where(item => item.ParentId == parentId).OrderByDescending(item => item.CreatedAt)).ToListAsync(cancellationToken),
+            MinePages = minePages,
+            OthersPages = othersPages,
+            Mine = await Rows(mine.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Page(minePages)).ToListAsync(cancellationToken),
             // Other families' open requests, most wanted first; who asked is not shown.
-            Others = await Rows(requests.Where(item => item.ParentId != parentId && (item.Status == RequestState.Open || item.Status == RequestState.Planned))
-                .OrderByDescending(item => item.Votes.Count).ThenByDescending(item => item.CreatedAt).Take(OthersShown)).ToListAsync(cancellationToken)
+            Others = await Rows(others
+                .OrderByDescending(item => item.Votes.Count).ThenByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Page(othersPages)).ToListAsync(cancellationToken)
         };
     }
 }

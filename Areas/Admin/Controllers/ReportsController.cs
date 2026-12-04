@@ -17,7 +17,7 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
     private string ActorId => users.GetUserId(User)!;
 
     [HttpGet("admin-reports")]
-    public async Task<IActionResult> Index(string? status, CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(string? status, int page = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         status ??= "open";
@@ -29,7 +29,8 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
             "done" => query.Where(item => item.Status == ReportStatus.Resolved || item.Status == ReportStatus.Dismissed),
             _ => query
         };
-        var rows = await query.OrderBy(item => item.Status == ReportStatus.Open ? 0 : item.Status == ReportStatus.InReview ? 1 : 2).ThenByDescending(item => item.CreatedAt).Take(100)
+        var pages = Paging.Of(await query.CountAsync(cancellationToken), page);
+        var rows = await query.OrderBy(item => item.Status == ReportStatus.Open ? 0 : item.Status == ReportStatus.InReview ? 1 : 2).ThenByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Page(pages)
             .Select(item => new
             {
                 item.Id, Lesson = item.Lesson != null ? item.Lesson.Title : null, item.LessonId, item.SourceVideoId,
@@ -42,6 +43,7 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
         return View(new AdminReportsViewModel
         {
             Status = status,
+            Pages = pages,
             Counts = await db.ContentReports.Where(item => item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved).GroupBy(item => item.Status).Select(group => new { group.Key, Count = group.Count() })
                 .ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken),
             Rows = rows.Select(item => new AdminReportRow(item.Id, item.Lesson ?? item.Video ?? "Nội dung đã xóa", item.LessonId, item.SourceVideoId, item.VideoKey,

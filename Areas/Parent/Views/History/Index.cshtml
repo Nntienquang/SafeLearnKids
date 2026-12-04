@@ -22,7 +22,7 @@
 }
 <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
     <div class="sl-col" style="flex:2 1 520px;min-width:0;gap:16px">
-        <div class="sl-card" style="padding:6px 0;overflow-x:auto">
+        <div class="sl-card" id="lessons" style="padding:6px 0;overflow-x:auto">
             <table class="tbl">
                 <thead><tr><th>Bài học</th><th>Lần gần nhất</th><th>Thời gian xem</th><th>Kết quả</th></tr></thead>
                 <tbody>
@@ -41,6 +41,7 @@
                     }
                 </tbody>
             </table>
+            <div style="padding:0 18px 10px"><partial name="_Pager" model='new PagerModel(Model.LessonPages, "lpage", "lessons", "Phân trang bài đã học")' /></div>
         </div>
         <div class="sl-card" id="quizzes">
             <div class="card-t" style="margin-bottom:10px">Bài tập đã làm</div>
@@ -59,8 +60,9 @@
             {
                 <p class="muted" style="margin:0">@Model.Child.Name chưa làm bài tập nào.</p>
             }
+            <partial name="_Pager" model='new PagerModel(Model.AttemptPages, "apage", "quizzes", "Phân trang bài tập đã làm")' />
         </div>
-        <div class="sl-card">
+        <div class="sl-card" id="searches">
             <div class="card-t" style="margin-bottom:10px">Tìm kiếm gần đây</div>
             @foreach (var search in Model.Searches)
             {
@@ -74,6 +76,7 @@
             {
                 <p class="muted" style="margin:0">Chưa tìm kiếm lần nào.</p>
             }
+            <partial name="_Pager" model='new PagerModel(Model.SearchPages, "spage", "searches", "Phân trang lịch sử tìm kiếm")' />
         </div>
     </div>
     <div class="sl-col" style="flex:1 1 320px;min-width:0;gap:16px">
@@ -88,7 +91,7 @@
                 </div>
             }
         </div>
-        <div class="sl-card">
+        <div class="sl-card" id="reports">
             <div class="card-t" style="margin-bottom:10px">Báo cáo nội dung của bé</div>
             @foreach (var report in Model.Reports)
             {
@@ -105,6 +108,7 @@
             {
                 <p class="muted" style="margin:0">Bé chưa báo cáo nội dung nào.</p>
             }
+            <partial name="_Pager" model='new PagerModel(Model.ReportPages, "rpage", "reports", "Phân trang báo cáo nội dung")' />
         </div>
     </div>
 </div>
