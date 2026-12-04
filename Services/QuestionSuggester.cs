@@ -43,6 +43,19 @@ public class AiOptions
 
     public string ActiveModel => ModelFor(ActiveProvider);
 
+    // The same settings with another key (a parent's own). The provider follows the key ("sk-ant-" = Anthropic, else Gemini);
+    // a model name meant for the other provider falls back to that provider's default.
+    public AiOptions WithKey(string key)
+    {
+        var provider = key.Trim().StartsWith("sk-ant-", StringComparison.Ordinal) ? AiProvider.Anthropic : AiProvider.Gemini;
+        var model = provider == AiProvider.Anthropic && Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) ? new AiOptions().Model : Model;
+        return new AiOptions
+        {
+            ApiKey = key.Trim(), Provider = provider.ToString(), Model = model,
+            FallbackModel = provider == AiProvider.Gemini ? FallbackModel : null, BaseUrl = BaseUrl
+        };
+    }
+
     public AnthropicClient CreateClient()
     {
         return string.IsNullOrWhiteSpace(BaseUrl) ? new AnthropicClient { ApiKey = ApiKey } : new AnthropicClient { ApiKey = ApiKey, BaseUrl = BaseUrl };
@@ -70,14 +83,16 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
 
     public bool Configured => options.Value.Configured;
 
-    public async Task<SuggestionResult> SuggestAsync(LessonSource lesson, int count, CancellationToken cancellationToken)
+    // settings: a parent's own key or the system key chosen by ParentAiService; null uses the system key from configuration.
+    public async Task<SuggestionResult> SuggestAsync(LessonSource lesson, int count, CancellationToken cancellationToken, AiOptions? settings = null)
     {
         count = Math.Clamp(count, 1, MaxCount);
-        if (!Configured) return Offline(lesson, count);
-        var model = options.Value.ActiveModel;
+        settings ??= options.Value;
+        if (!settings.Configured) return Offline(lesson, count);
+        var model = settings.ActiveModel;
         try
         {
-            var raw = await AskAiAsync(lesson, count, model, cancellationToken);
+            var raw = await AskAiAsync(settings, lesson, count, model, cancellationToken);
             if (raw is null) return new SuggestionResult([], model, "AI không tạo câu hỏi cho bài này. Hãy thử lại hoặc soạn tay.");
             var questions = Parse(raw, lesson.Existing).Take(count).ToList();
             return new SuggestionResult(questions, model, questions.Count == 0 ? "AI chưa tạo được câu hỏi hợp lệ. Hãy thử lại." : null);
@@ -100,7 +115,7 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
         }
     }
 
-    private async Task<string?> AskAiAsync(LessonSource lesson, int count, string model, CancellationToken cancellationToken)
+    private async Task<string?> AskAiAsync(AiOptions settings, LessonSource lesson, int count, string model, CancellationToken cancellationToken)
     {
         var source = string.Join("\n\n", lesson.Readings);
         if (source.Length > MaxSourceChars) source = source[..MaxSourceChars];
@@ -145,9 +160,9 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
                 }
             })
         };
-        if (options.Value.UsesGemini)
-            return (await gemini.GenerateJsonAsync(SystemPrompt, prompt, schema, cancellationToken))?.Text;
-        var response = await options.Value.CreateClient().Beta.Messages.Create(new MessageCreateParams
+        if (settings.UsesGemini)
+            return (await gemini.GenerateJsonAsync(SystemPrompt, prompt, schema, cancellationToken, settings))?.Text;
+        var response = await settings.CreateClient().Beta.Messages.Create(new MessageCreateParams
         {
             Model = model,
             MaxTokens = 16000,

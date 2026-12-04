@@ -108,6 +108,10 @@ else if (editing)
                         <div class="b">Phần @(i + 1) · @LessonKind.ContentLabel(content.Kind)@(content.Title is null ? "" : ": " + content.Title)</div>
                         <div class="muted" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px">@(content.Kind switch { "Reading" => content.Body, "Video" => content.VideoTitle, _ => content.FileName })</div>
                     </div>
+                    @if (content.Kind == "Video")
+                    {
+                        <a class="sl-btn sl-btn-sm" asp-action="Checkpoints" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" title="Đặt câu hỏi trắc nghiệm ở các mốc thời gian của video"><i class="ic ic-target"></i>Câu hỏi giữa video@(content.Checkpoints > 0 ? $" ({content.Checkpoints})" : "")</a>
+                    }
                     <form asp-action="MoveContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><input type="hidden" name="up" value="true" /><button class="sl-btn sl-btn-sm" type="submit" disabled="@(i == 0)" aria-label="Đưa phần @(i + 1) lên">↑</button></form>
                     <form asp-action="MoveContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><input type="hidden" name="up" value="false" /><button class="sl-btn sl-btn-sm" type="submit" disabled="@(i == Model.Contents.Count - 1)" aria-label="Đưa phần @(i + 1) xuống">↓</button></form>
                     <form asp-action="DeleteContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Xóa phần @(i + 1)"><i class="ic ic-trash"></i></button></form>
@@ -174,6 +178,45 @@ else if (editing)
             @if (Model.Questions.Count == 0)
             {
                 <div class="empty">Chưa có câu hỏi.</div>
+            }
+            <form asp-action="SuggestQuestions" asp-route-id="@Model.Id" method="post" class="sl-row" style="gap:10px;flex-wrap:wrap;margin-top:12px;padding:12px;border-radius:14px;background:var(--surface-2)">
+                <i class="ic ic-sparkles" aria-hidden="true"></i>
+                <div class="grow" style="min-width:200px">
+                    <div class="b">AI gợi ý câu hỏi từ bài đọc</div>
+                    <div class="muted" style="font-size:12.5px">@Model.AiStatus <a href="/ai-settings">Trợ lý AI</a></div>
+                </div>
+                <select class="inp" name="count" aria-label="Số câu gợi ý" style="width:auto">
+                    @for (var n = 1; n <= QuestionSuggester.MaxCount; n++)
+                    {
+                        <option value="@n" selected="@(n == 3)">@n câu</option>
+                    }
+                </select>
+                <button class="sl-btn sl-btn-p" type="submit"><i class="ic ic-sparkles"></i>Gợi ý</button>
+            </form>
+            @if (Model.Suggestions.Count > 0)
+            {
+                <div class="sl-col" style="gap:10px;margin-top:12px" id="suggestions">
+                    <div class="b">Câu AI gợi ý (chưa lưu, bé chưa thấy)</div>
+                    @for (var s = 0; s < Model.Suggestions.Count; s++)
+                    {
+                        var draft = Model.Suggestions[s];
+                        var trueFalse = draft.Type == QuestionType.TrueFalse;
+                        <form asp-action="AddQuestion" asp-route-id="@Model.Id" method="post" class="sl-col" style="gap:8px;padding:12px;border-radius:14px;border:1px dashed var(--primary)">
+                            <textarea class="inp ta" name="Text" rows="2" maxlength="500" required aria-label="Câu hỏi gợi ý @(s + 1)">@draft.Text</textarea>
+                            <input type="hidden" name="Type" value="@draft.Type" />
+                            @for (var i = 0; i < (trueFalse ? 2 : QuizRules.MaxOptions); i++)
+                            {
+                                <label class="sl-row" style="gap:10px">
+                                    <input type="radio" name="Correct" value="@i" checked="@(i == draft.Correct)" aria-label="Đáp án @(i + 1) là đúng" />
+                                    <input class="inp grow" name="Options[@i]" maxlength="300" value="@(i < draft.Options.Count ? draft.Options[i] : "")" readonly="@trueFalse" placeholder="Đáp án @(i + 1) (không bắt buộc)" aria-label="Đáp án @(i + 1)" />
+                                </label>
+                            }
+                            <textarea class="inp ta" name="Explanation" rows="2" maxlength="500" placeholder="Giải thích" aria-label="Giải thích">@draft.Explanation</textarea>
+                            <button class="sl-btn sl-btn-sm sl-btn-p" type="submit" style="align-self:flex-start"><i class="ic ic-plus"></i>Thêm câu này</button>
+                        </form>
+                    }
+                    <p class="muted" style="margin:0;font-size:12.5px">Câu không thêm sẽ mất khi tải lại trang. AI có thể sai, ba mẹ đọc kỹ trước khi thêm.</p>
+                </div>
             }
             <details style="margin-top:12px">
                 <summary class="b" style="cursor:pointer"><i class="ic ic-plus"></i> Thêm câu hỏi</summary>

@@ -15,7 +15,7 @@ namespace SafeLearnKids.Web.Areas.Parent.Controllers;
 [Authorize(Roles = "Parent")]
 public class LibraryController(IServiceProvider services) : Controller
 {
-    private const int PageSize = 12;
+    private const int PageSize = Paging.PageSize;
     private const int MaxDueDays = 366;
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();

@@ -1,0 +1,135 @@
+@model ParentAiViewModel
+@{
+    ViewData["Title"] = "Trợ lý AI";
+    ViewData["Page"] = "ai-settings-sql";
+    ViewData["Nav"] = "ai";
+    ViewData["Crumb"] = Html.Raw("Phụ huynh · Tài khoản");
+    ViewData["Heading"] = "Trợ lý AI";
+    ViewData["Sub"] = "Dùng key AI riêng của bạn, hoặc dùng lượt AI của hệ thống (có lượt miễn phí, mua thêm theo gói).";
+    var vn = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+}
+@if (TempData["Info"] is string info)
+{
+    <div class="banner t-g" role="status" style="margin-bottom:16px">@info</div>
+}
+@if (TempData["Error"] is string error)
+{
+    <div class="banner t-r" role="alert" style="margin-bottom:16px">@error</div>
+}
+<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+    <div class="sl-col" style="flex:3 1 480px;min-width:0;gap:16px">
+        <div class="sl-card">
+            <div class="card-t" style="margin-bottom:4px">Đang dùng</div>
+            <p class="muted" style="margin:0 0 12px;font-size:13px">Mỗi lần bấm một nút AI (ví dụ "AI gợi ý câu hỏi" khi soạn bài) hệ thống chọn theo thứ tự: key riêng → lượt của gói → bộ gợi ý cục bộ không dùng AI.</p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+                <div style="padding:14px;border-radius:16px;background:var(--surface-2)">
+                    <div class="muted" style="font-size:12.5px">Key riêng</div>
+                    <div class="b" style="font-size:18px">@(Model.HasKey ? $"{Model.KeyProvider} ••••{Model.KeyHint}" : "Chưa có")</div>
+                </div>
+                <div style="padding:14px;border-radius:16px;background:var(--surface-2)">
+                    <div class="muted" style="font-size:12.5px">Lượt AI còn lại</div>
+                    <div class="b" style="font-size:18px">@Model.Credits lượt</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="sl-card" id="key">
+            <div class="card-t" style="margin-bottom:4px">Key AI riêng của bạn</div>
+            <p class="muted" style="margin:0 0 12px;font-size:13px">
+                Dùng key riêng thì không bị trừ lượt; chi phí (nếu có) tính vào tài khoản của bạn ở nhà cung cấp.
+                Lấy key Gemini miễn phí ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>,
+                hoặc key Claude (bắt đầu bằng <code>sk-ant-</code>) ở Anthropic Console.
+            </p>
+            @if (Model.KeyUnreadable)
+            {
+                <div class="banner t-a" role="alert" style="margin-bottom:12px">Key đã lưu không còn đọc được (máy chủ vừa đổi khóa mã hóa). Hãy nhập lại key.</div>
+            }
+            @if (Model.HasKey)
+            {
+                <div class="sl-row" style="gap:12px;flex-wrap:wrap;padding:12px;border-radius:14px;border:1px solid var(--line);margin-bottom:12px">
+                    <span class="ib t-g"><i class="ic ic-key"></i></span>
+                    <div class="grow">
+                        <div class="b">@Model.KeyProvider ••••@Model.KeyHint</div>
+                        <div class="muted" style="font-size:12.5px">Lưu lúc @Model.KeySavedAt?.ToLocalTime().ToString("HH:mm dd/MM/yyyy") · đã mã hóa, không hiện lại toàn bộ</div>
+                    </div>
+                    <form asp-action="DeleteKey" method="post" data-confirm="Xóa key riêng?" data-text="Các tính năng AI sẽ dùng lượt của gói." data-ok-label="Xóa" data-danger="true">
+                        <button class="sl-btn sl-btn-sm" type="submit"><i class="ic ic-trash"></i>Xóa key</button>
+                    </form>
+                </div>
+            }
+            <form asp-action="SaveKey" method="post" class="sl-col" style="gap:10px">
+                <label class="lab" for="ai-key">@(Model.HasKey ? "Thay bằng key khác" : "Dán key")</label>
+                <input class="inp" id="ai-key" name="key" type="password" autocomplete="off" spellcheck="false" required minlength="20" maxlength="300" placeholder="AIza... hoặc sk-ant-..." />
+                <span class="muted" style="font-size:12.5px">Khi lưu, hệ thống hỏi thử nhà cung cấp (không tốn phí) để chắc key dùng được. Key được mã hóa, không ghi vào nhật ký, bé không xem được.</span>
+                <button class="sl-btn sl-btn-p" type="submit" style="align-self:flex-start"><i class="ic ic-check"></i>Kiểm tra và lưu key</button>
+            </form>
+        </div>
+
+        <div class="sl-card" id="plans">
+            <div class="card-t" style="margin-bottom:4px">Mua thêm lượt AI</div>
+            <p class="muted" style="margin:0 0 12px;font-size:13px">Không có key riêng thì dùng lượt: mỗi lần AI trả lời trừ 1 lượt, AI lỗi thì hoàn lượt. Tài khoản mới được tặng @AiPlans.FreeCredits lượt.</p>
+            @if (!Model.SellingOpen)
+            {
+                <div class="empty">Hệ thống chưa bật AI nên tạm chưa bán gói lượt. Bạn có thể dùng key riêng ở trên.</div>
+            }
+            else
+            {
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
+                    @foreach (var plan in AiPlans.All)
+                    {
+                        <form asp-action="Buy" method="post" style="display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:16px;border:1px solid var(--line)">
+                            <input type="hidden" name="plan" value="@plan.Code" />
+                            <div class="b">@plan.Name</div>
+                            <div style="font-size:24px;font-weight:800">@plan.Credits lượt</div>
+                            <div class="muted">@plan.Price · @((plan.AmountVnd / plan.Credits).ToString("#,0", vn)) đ/lượt</div>
+                            <button class="sl-btn sl-btn-p" type="submit" style="margin-top:6px"><i class="ic ic-plus"></i>Mua gói</button>
+                        </form>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="sl-col" style="flex:2 1 320px;min-width:0;gap:16px">
+        <div class="sl-card" id="orders">
+            <div class="card-t" style="margin-bottom:8px">Đơn mua lượt</div>
+            @if (Model.Orders.Count == 0)
+            {
+                <div class="empty">Chưa có đơn nào.</div>
+            }
+            @foreach (var order in Model.Orders)
+            {
+                <div class="sl-row" style="gap:10px;padding:10px 0;border-top:1px solid var(--line)">
+                    <div class="grow">
+                        <div class="b">#@order.Id · @order.Plan · @order.Credits lượt</div>
+                        <div class="muted" style="font-size:12.5px">@order.AmountVnd.ToString("#,0", vn) đ · @order.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</div>
+                    </div>
+                    @if (order.Status == AiOrderStatus.Pending)
+                    {
+                        <a class="sl-btn sl-btn-sm" asp-action="Checkout" asp-route-id="@order.Id">Thanh toán</a>
+                    }
+                    else
+                    {
+                        <span class="chip @(order.Status == AiOrderStatus.Paid ? "t-g" : "t-n")">@AiOrderStatus.Label(order.Status)</span>
+                    }
+                </div>
+            }
+            <partial name="_Pager" model='new PagerModel(Model.OrderPages, "opage", "orders", "Phân trang đơn mua lượt")' />
+        </div>
+        <div class="sl-card" id="usage">
+            <div class="card-t" style="margin-bottom:8px">Lần dùng AI gần đây</div>
+            @if (Model.Usage.Count == 0)
+            {
+                <div class="empty">Chưa dùng lần nào.</div>
+            }
+            @foreach (var use in Model.Usage)
+            {
+                <div style="padding:8px 0;border-top:1px solid var(--line);font-size:13px">
+                    <div class="b">@(use.Feature == "QuestionSuggest" ? "Gợi ý câu hỏi" : use.Feature) @(use.Succeeded ? "" : "· không thành công")</div>
+                    <div class="muted">@AiSource.Label(use.Source)@(use.Model is null ? "" : " · " + use.Model) · @use.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM")</div>
+                </div>
+            }
+            <partial name="_Pager" model='new PagerModel(Model.UsagePages, "upage", "usage", "Phân trang lần dùng AI")' />
+        </div>
+    </div>
+</div>

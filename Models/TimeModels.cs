@@ -117,6 +117,10 @@ public class HistoryViewModel
     public IReadOnlyList<HistorySearchRow> Searches { get; init; } = [];
     public IReadOnlyList<ReportRow> Reports { get; init; } = [];
     public IReadOnlyList<HistoryAttemptRow> Attempts { get; init; } = [];
+    public PageInfo LessonPages { get; init; } = Paging.Of(0, 1);
+    public PageInfo SearchPages { get; init; } = Paging.Of(0, 1);
+    public PageInfo ReportPages { get; init; } = Paging.Of(0, 1);
+    public PageInfo AttemptPages { get; init; } = Paging.Of(0, 1);
 }
 
 public class TimeUpViewModel
@@ -135,4 +139,5 @@ public class AdminReportsViewModel
     public string? Status { get; init; }
     public IReadOnlyDictionary<string, int> Counts { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<AdminReportRow> Rows { get; init; } = [];
+    public PageInfo Pages { get; init; } = Paging.Of(0, 1);
 }

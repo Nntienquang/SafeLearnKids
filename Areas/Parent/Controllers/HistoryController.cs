@@ -18,7 +18,8 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
 
     [HttpGet("history")]
-    public async Task<IActionResult> Index(int? child, CancellationToken cancellationToken)
+    // Four lists, each 10 rows a page with its own page number (lpage, apage, spage, rpage) so paging one keeps the others.
+    public async Task<IActionResult> Index(int? child, int lpage = 1, int apage = 1, int spage = 1, int rpage = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         var choices = await kids.ChoicesAsync(cancellationToken);
@@ -27,20 +28,25 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
         var since = StudyTimeService.Today.AddDays(-(Days - 1));
         var usage = await db.DailyUsages.AsNoTracking().Where(item => item.ChildProfileId == chosen.Id && item.UsageDate >= since)
             .ToDictionaryAsync(item => item.UsageDate, item => item.Seconds, cancellationToken);
+        var lessonPages = Paging.Of(await db.LessonActivities.CountAsync(item => item.ChildProfileId == chosen.Id, cancellationToken), lpage);
+        var searchPages = Paging.Of(await db.SearchLogs.CountAsync(item => item.ChildProfileId == chosen.Id, cancellationToken), spage);
+        var reportPages = Paging.Of(await db.ContentReports.CountAsync(item => item.ChildProfileId == chosen.Id, cancellationToken), rpage);
+        var attemptPages = Paging.Of(await db.QuizAttempts.CountAsync(item => item.ChildProfileId == chosen.Id && item.SubmittedAt != null, cancellationToken), apage);
         return View(new HistoryViewModel
         {
             Child = chosen,
             Children = choices,
-            Lessons = await LessonsAsync(db, chosen.Id, 100, cancellationToken),
+            LessonPages = lessonPages, SearchPages = searchPages, ReportPages = reportPages, AttemptPages = attemptPages,
+            Lessons = await LessonsAsync(db, chosen.Id, lessonPages.Skip, lessonPages.Size, cancellationToken),
             Days = Enumerable.Range(0, Days).Select(offset => since.AddDays(offset)).Reverse()
                 .Select(day => (day, usage.TryGetValue(day, out var seconds) ? seconds / 60 : 0)).ToList(),
-            Searches = await db.SearchLogs.AsNoTracking().Where(item => item.ChildProfileId == chosen.Id).OrderByDescending(item => item.CreatedAt).Take(30)
+            Searches = await db.SearchLogs.AsNoTracking().Where(item => item.ChildProfileId == chosen.Id).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Page(searchPages)
                 .Select(item => new HistorySearchRow(item.Query, item.ResultCount, item.WasBlocked, item.CreatedAt)).ToListAsync(cancellationToken),
-            Reports = await db.ContentReports.AsNoTracking().Where(item => item.ChildProfileId == chosen.Id).OrderByDescending(item => item.CreatedAt).Take(20)
+            Reports = await db.ContentReports.AsNoTracking().Where(item => item.ChildProfileId == chosen.Id).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Page(reportPages)
                 .Select(item => new ReportRow(item.Id, item.Lesson != null ? item.Lesson.Title : item.SourceVideo != null ? item.SourceVideo.Title : "Nội dung đã xóa",
                     item.Reason, item.Comment, item.Status, item.Resolution, chosen.Name, item.CreatedAt)).ToListAsync(cancellationToken),
             Attempts = (await db.QuizAttempts.AsNoTracking().Where(item => item.ChildProfileId == chosen.Id && item.SubmittedAt != null)
-                .OrderByDescending(item => item.SubmittedAt).Take(30)
+                .OrderByDescending(item => item.SubmittedAt).ThenByDescending(item => item.Id).Page(attemptPages)
                 .Select(item => new
                 {
                     item.Id, Quiz = item.Quiz.Title, Lesson = item.Quiz.Lesson.Title, item.ScorePercent, item.CorrectCount, item.TotalCount, item.Passed,
@@ -69,7 +75,7 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
         var chosen = (await kids.ChoicesAsync(cancellationToken)).FirstOrDefault(item => item.Id == child);
         if (chosen is null) return NotFound();
         var csv = new StringBuilder("Bài học,Môn,Trạng thái,Tiến độ (%),Thời gian xem (phút),Bắt đầu,Lần gần nhất\r\n");
-        foreach (var row in await LessonsAsync(db, chosen.Id, 1000, cancellationToken))
+        foreach (var row in await LessonsAsync(db, chosen.Id, 0, 1000, cancellationToken))
             csv.AppendJoin(',', new[]
             {
                 row.Title, row.Subject, row.Status == "Completed" ? "Hoàn thành" : "Đang học", row.Percent.ToString(), row.WatchMinutes.ToString(),
@@ -79,8 +85,8 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
         return File(bytes, "text/csv; charset=utf-8", "lich-su-hoc.csv");
     }
 
-    private static async Task<IReadOnlyList<HistoryLessonRow>> LessonsAsync(SafeLearnDbContext db, int childId, int take, CancellationToken cancellationToken) =>
-        await db.LessonActivities.AsNoTracking().Where(item => item.ChildProfileId == childId).OrderByDescending(item => item.UpdatedAt).Take(take)
+    private static async Task<IReadOnlyList<HistoryLessonRow>> LessonsAsync(SafeLearnDbContext db, int childId, int skip, int take, CancellationToken cancellationToken) =>
+        await db.LessonActivities.AsNoTracking().Where(item => item.ChildProfileId == childId).OrderByDescending(item => item.UpdatedAt).ThenByDescending(item => item.Id).Skip(skip).Take(take)
             .Select(item => new HistoryLessonRow(item.Lesson.Title, item.Lesson.Subject.Name, item.Status, item.ProgressPercent, item.WatchSeconds / 60, item.StartedAt, item.UpdatedAt))
             .ToListAsync(cancellationToken);
 

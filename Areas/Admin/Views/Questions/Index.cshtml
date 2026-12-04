@@ -36,7 +36,7 @@
             @foreach (var item in Model.Lessons)
             {
                 <a class="sl-row" style="gap:10px;padding:10px 12px;border-radius:14px;border:1px solid @(lesson?.Id == item.Id ? "var(--primary)" : "var(--line)");text-decoration:none;color:inherit"
-                   asp-action="Index" asp-route-lesson="@item.Id" asp-route-subject="@Model.Subject" asp-route-q="@Model.Q" aria-current="@(lesson?.Id == item.Id ? "page" : null)">
+                   asp-action="Index" asp-route-lesson="@item.Id" asp-route-subject="@Model.Subject" asp-route-q="@Model.Q" asp-route-lpage="@Model.LessonPages.Page" aria-current="@(lesson?.Id == item.Id ? "page" : null)">
                     <div class="grow" style="min-width:0"><div class="b" style="font-size:13.5px">@item.Title</div><div class="muted" style="font-size:12px">@item.Subject · Lớp @item.Grade</div></div>
                     <span class="chip t-n" title="Số câu hỏi">@item.Questions</span>
                     @if (item.Pending > 0)
@@ -50,6 +50,7 @@
                 <div class="empty">Không có bài học phù hợp.</div>
             }
         </nav>
+        <partial name="_Pager" model='new PagerModel(Model.LessonPages, "lpage", Label: "Phân trang danh sách bài học")' />
     </aside>
 
     <div class="sl-col" style="flex:3 1 520px;min-width:0;gap:16px">
@@ -66,6 +67,7 @@
                 {
                     <div class="empty" style="margin-top:12px">Không còn câu hỏi chờ duyệt.</div>
                 }
+                <partial name="_Pager" model="new PagerModel(Model.QuestionPages)" />
             </div>
         }
         else if (lesson is null)
@@ -76,7 +78,7 @@
         {
             <div class="sl-card">
                 <div class="sl-row" style="gap:10px;flex-wrap:wrap">
-                    <div class="grow" style="min-width:200px"><div class="card-t">@lesson.Title</div><div class="muted" style="font-size:12.5px">@lesson.Subject · Lớp @lesson.Grade · @Model.Questions.Count câu hỏi</div></div>
+                    <div class="grow" style="min-width:200px"><div class="card-t">@lesson.Title</div><div class="muted" style="font-size:12.5px">@lesson.Subject · Lớp @lesson.Grade · @Model.QuestionPages.Total câu hỏi</div></div>
                     <a class="sl-btn" asp-action="Create" asp-route-lesson="@lesson.Id"><i class="ic ic-plus"></i>Câu hỏi mới</a>
                 </div>
                 <form asp-action="Suggest" method="post" class="sl-row" style="gap:8px;flex-wrap:wrap;margin-top:12px;padding:12px;border-radius:14px;background:var(--surface-2)">
@@ -100,6 +102,7 @@
                 {
                     <div class="empty" style="margin-top:12px">Bài này chưa có câu hỏi.</div>
                 }
+                <partial name="_Pager" model="new PagerModel(Model.QuestionPages)" />
             </div>
 
             <div class="sl-card">

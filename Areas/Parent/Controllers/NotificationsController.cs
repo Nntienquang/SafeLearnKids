@@ -12,7 +12,7 @@ namespace SafeLearnKids.Web.Areas.Parent.Controllers;
 [Authorize(Roles = "Parent")]
 public class NotificationsController(IServiceProvider services) : Controller
 {
-    private const int PageSize = 20;
+    private const int PageSize = Paging.PageSize;
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
@@ -31,6 +31,7 @@ public class NotificationsController(IServiceProvider services) : Controller
             UnreadOnly = unread,
             Page = page,
             TotalPages = pages,
+            Matching = total,
             Unread = await db.Notifications.CountAsync(item => item.UserId == UserId && !item.IsRead, cancellationToken),
             Rows = await rows.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Skip((page - 1) * PageSize).Take(PageSize)
                 .Select(item => new NotificationRow(item.Id, item.NotificationType, item.Title, item.Body, item.LinkUrl, item.IsRead, item.CreatedAt))

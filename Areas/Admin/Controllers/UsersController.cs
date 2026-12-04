@@ -19,7 +19,7 @@ public class UsersController(
     AvatarStorage avatars,
     IServiceProvider services) : Controller
 {
-    private const int PageSize = 20;
+    private const int PageSize = Paging.PageSize;
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
     private const string EmailTaken = "Email này đã có tài khoản.";
     private const string EmailUnusable = "Không thể dùng email này cho tài khoản.";

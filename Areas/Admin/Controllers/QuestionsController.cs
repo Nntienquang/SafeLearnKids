@@ -20,7 +20,6 @@ public class QuestionsController(
     KidExplainer explainer,
     IServiceProvider services) : Controller
 {
-    private const int LessonListSize = 60;
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
     private static readonly string[] TrueFalseOptions = ["Đúng", "Sai"];
 
@@ -28,7 +27,7 @@ public class QuestionsController(
     private string ActorId => users.GetUserId(User)!;
 
     [HttpGet("admin-questions")]
-    public async Task<IActionResult> Index(int? lesson, int? subject, string? q, bool pending = false, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Index(int? lesson, int? subject, string? q, bool pending = false, int page = 1, int lpage = 1, CancellationToken cancellationToken = default)
     {
         if (Db is not { } db) return View("SqlOnly");
         var lessons = LessonAccess.Standard(db).AsNoTracking().Where(item => item.Status != LessonStatus.Archived);
@@ -38,7 +37,8 @@ public class QuestionsController(
             var term = q.Trim();
             lessons = lessons.Where(item => item.Title.Contains(term));
         }
-        var picks = await Picks(lessons).Take(LessonListSize).ToListAsync(cancellationToken);
+        var lessonPages = Paging.Of(await lessons.CountAsync(cancellationToken), lpage);
+        var picks = await Picks(lessons).Page(lessonPages).ToListAsync(cancellationToken);
         LessonPick? chosen = null;
         if (lesson is not null)
         {
@@ -49,6 +49,7 @@ public class QuestionsController(
         var questions = db.Questions.AsNoTracking().Where(item => item.Lesson.OwnerParentId == null);
         questions = pending ? questions.Where(item => item.Status == QuestionStatus.InReview)
             : chosen is null ? questions.Where(_ => false) : questions.Where(item => item.LessonId == chosen.Id);
+        var questionPages = Paging.Of(await questions.CountAsync(cancellationToken), page);
         return View(new QuestionBankViewModel
         {
             Lesson = chosen,
@@ -58,7 +59,9 @@ public class QuestionsController(
             Subject = subject,
             Q = q,
             PendingOnly = pending,
-            Questions = await Rows(questions.OrderBy(item => item.Status == QuestionStatus.InReview ? 0 : item.Status == QuestionStatus.Archived ? 2 : 1).ThenBy(item => item.Id))
+            LessonPages = lessonPages,
+            QuestionPages = questionPages,
+            Questions = await Rows(questions.OrderBy(item => item.Status == QuestionStatus.InReview ? 0 : item.Status == QuestionStatus.Archived ? 2 : 1).ThenBy(item => item.Id).Page(questionPages))
                 .ToListAsync(cancellationToken),
             Quizzes = chosen is null ? [] : await db.Quizzes.AsNoTracking().Where(item => item.LessonId == chosen.Id).OrderBy(item => item.Id)
                 .Select(item => new QuizRow(item.Id, item.Title, item.Status, item.PassPercent, item.TimeLimitSec, item.QuizQuestions.Count, item.QuizAttempts.Count))

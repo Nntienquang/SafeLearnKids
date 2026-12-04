@@ -73,9 +73,10 @@
             {
                 <p class="muted" style="margin:0">Chưa có đề xuất nào của gia đình khác.</p>
             }
+            <partial name="_Pager" model='new PagerModel(Model.OthersPages, "opage", "others", "Phân trang đề xuất của gia đình khác")' />
         </div>
     </div>
-    <div class="sl-card" style="flex:1 1 340px;min-width:0">
+    <div class="sl-card" id="mine" style="flex:1 1 340px;min-width:0">
         <div class="card-t" style="margin-bottom:8px">Đề xuất của gia đình bạn</div>
         @foreach (var row in Model.Mine)
         {
@@ -100,5 +101,6 @@
         {
             <p class="muted" style="margin:0">Bạn chưa gửi đề xuất nào.</p>
         }
+        <partial name="_Pager" model='new PagerModel(Model.MinePages, "mpage", "mine", "Phân trang đề xuất của bạn")' />
     </div>
 </div>

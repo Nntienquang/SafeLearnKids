@@ -14,7 +14,7 @@ namespace SafeLearnKids.Web.Areas.Admin.Controllers;
 [Authorize(Roles = "Admin")]
 public class AuditController(IServiceProvider services) : Controller
 {
-    private const int PageSize = 50;
+    private const int PageSize = Paging.PageSize;
     private const int ExportLimit = 5000;
 
     [HttpGet("admin-audit")]

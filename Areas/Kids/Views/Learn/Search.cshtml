@@ -26,7 +26,7 @@ else
     }
     else
     {
-        <div class="k-note">@Model.Results.Count bài phù hợp</div>
+        <div class="k-note">@Model.Pages.Total bài phù hợp</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px">
             @foreach (var card in Model.Results)
             {
@@ -37,6 +37,7 @@ else
         {
             <div class="empty"><div class="b" style="font-size:16px;color:var(--text-2)">Không thấy bài con cần?</div><div style="font-size:14px;margin-top:4px">Nhờ ba mẹ giao thêm bài nhé.</div></div>
         }
+        <partial name="_Pager" model='new PagerModel(Model.Pages, Label: "Các trang kết quả")' />
     }
 }
 </main>

@@ -1,0 +1,30 @@
+@model AiOrderRow
+@{
+    ViewData["Title"] = "Thanh toán gói lượt AI";
+    ViewData["Page"] = "ai-checkout-sql";
+    ViewData["Nav"] = "ai";
+    ViewData["Crumb"] = Html.Raw("""<a href="/ai-settings">Trợ lý AI</a>""");
+    ViewData["Heading"] = $"Thanh toán đơn #{Model.Id}";
+    ViewData["Sub"] = "Cổng thanh toán mô phỏng cho bản demo: không thu tiền thật.";
+    var vn = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+}
+<div class="sl-card" style="max-width:520px">
+    <div class="banner t-a" role="note" style="margin-bottom:14px"><i class="ic ic-info"></i> Đây là trang thanh toán mô phỏng. Bản chính thức sẽ chuyển sang cổng thanh toán (VNPay, MoMo...) ở bước này.</div>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:15px">
+        <span class="muted">Gói</span><span class="b">@Model.Plan</span>
+        <span class="muted">Số lượt</span><span class="b">@Model.Credits lượt</span>
+        <span class="muted">Số tiền</span><span class="b">@Model.AmountVnd.ToString("#,0", vn) đ</span>
+        <span class="muted">Trạng thái</span><span class="b">@AiOrderStatus.Label(Model.Status)</span>
+    </div>
+    @if (Model.Status == AiOrderStatus.Pending)
+    {
+        <div class="sl-row" style="gap:10px;margin-top:18px;flex-wrap:wrap">
+            <form asp-action="Pay" asp-route-id="@Model.Id" method="post"><button class="sl-btn sl-btn-p" type="submit"><i class="ic ic-check"></i>Xác nhận thanh toán (mô phỏng)</button></form>
+            <form asp-action="Cancel" asp-route-id="@Model.Id" method="post"><button class="sl-btn" type="submit">Hủy đơn</button></form>
+        </div>
+    }
+    else
+    {
+        <a class="sl-btn" href="/ai-settings" style="margin-top:18px"><i class="ic ic-arrowl"></i>Về Trợ lý AI</a>
+    }
+</div>

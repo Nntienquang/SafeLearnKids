@@ -15,7 +15,7 @@
 {
     <div class="banner t-r" role="alert" style="margin-bottom:16px">@error</div>
 }
-<div class="sl-card" style="padding:6px 0;overflow-x:auto;margin-bottom:16px">
+<div class="sl-card" id="approved" style="padding:6px 0;overflow-x:auto;margin-bottom:16px">
     <table class="tbl">
         <thead><tr><th>Nguồn đã duyệt</th><th>Loại</th><th>Video</th><th>Gia đình</th><th></th></tr></thead>
         <tbody>
@@ -39,6 +39,7 @@
             }
         </tbody>
     </table>
+    <div style="padding:0 18px 10px"><partial name="_Pager" model='new PagerModel(Model.SourcePages, "page", "approved", "Phân trang nguồn đã duyệt")' /></div>
 </div>
 <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
     <form asp-action="Suggest" method="post" class="sl-card" style="flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:12px">
@@ -61,7 +62,7 @@
         <div class="banner t-b" style="font-size:13px;font-weight:600"><i class="ic ic-info"></i>Hệ thống chỉ lưu thông tin video, không tải video về. Nguồn chỉ đến với bé sau khi quản trị viên duyệt.</div>
         <div class="sl-row" style="justify-content:flex-end"><button class="sl-btn sl-btn-p" type="submit"><i class="ic ic-send"></i>Gửi đề xuất</button></div>
     </form>
-    <div class="sl-card" style="flex:1 1 320px;min-width:0">
+    <div class="sl-card" id="suggestions" style="flex:1 1 320px;min-width:0">
         <div class="card-t">Đề xuất của bạn</div>
         @foreach (var suggestion in Model.Suggestions)
         {
@@ -74,5 +75,6 @@
         {
             <div class="empty" style="margin-top:12px">Bạn chưa đề xuất nguồn nào</div>
         }
+        <partial name="_Pager" model='new PagerModel(Model.SuggestionPages, "gpage", "suggestions", "Phân trang đề xuất nguồn")' />
     </div>
 </div>

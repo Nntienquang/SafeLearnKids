@@ -11,8 +11,58 @@ public partial class SafeLearnDbContext
 
     public virtual DbSet<LessonRequestVote> LessonRequestVotes { get; set; }
 
+    public virtual DbSet<VideoCheckpoint> VideoCheckpoints { get; set; }
+
+    public virtual DbSet<ParentAiAccount> ParentAiAccounts { get; set; }
+
+    public virtual DbSet<AiCreditOrder> AiCreditOrders { get; set; }
+
+    public virtual DbSet<AiUsageLog> AiUsageLogs { get; set; }
+
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        // AI for parents: own key or credits (see Services/ParentAiService.cs).
+        modelBuilder.Entity<ParentAiAccount>(entity =>
+        {
+            entity.ToTable("ParentAiAccounts");
+            entity.HasKey(e => e.ParentId);
+            entity.Property(e => e.KeyHint).HasMaxLength(8);
+            entity.Property(e => e.KeyProvider).HasMaxLength(20);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysutcdatetime())");
+            entity.HasOne(d => d.Parent).WithOne().HasForeignKey<ParentAiAccount>(d => d.ParentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AiCreditOrder>(entity =>
+        {
+            entity.ToTable("AiCreditOrders");
+            entity.Property(e => e.PlanCode).HasMaxLength(20);
+            entity.Property(e => e.Status).HasMaxLength(20);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())");
+            entity.HasIndex(e => new { e.ParentId, e.CreatedAt }, "IX_AiCreditOrders_ParentId_CreatedAt");
+            entity.HasOne(d => d.Parent).WithMany().HasForeignKey(d => d.ParentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AiUsageLog>(entity =>
+        {
+            entity.ToTable("AiUsageLogs");
+            entity.Property(e => e.Feature).HasMaxLength(40);
+            entity.Property(e => e.Source).HasMaxLength(20);
+            entity.Property(e => e.Model).HasMaxLength(100);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())");
+            entity.HasIndex(e => new { e.ParentId, e.CreatedAt }, "IX_AiUsageLogs_ParentId_CreatedAt");
+            entity.HasOne(d => d.Parent).WithMany().HasForeignKey(d => d.ParentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Removing the video part or the question removes its checkpoints too (ON DELETE CASCADE in SQL).
+        modelBuilder.Entity<VideoCheckpoint>(entity =>
+        {
+            entity.ToTable("VideoCheckpoints");
+            entity.HasIndex(e => new { e.LessonContentId, e.AtSec }, "UX_VideoCheckpoints_LessonContentId_AtSec").IsUnique();
+            entity.HasIndex(e => e.QuestionId, "IX_VideoCheckpoints_QuestionId");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())");
+            entity.HasOne(d => d.LessonContent).WithMany(p => p.VideoCheckpoints).HasForeignKey(d => d.LessonContentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(d => d.Question).WithMany().HasForeignKey(d => d.QuestionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<Lesson>(entity =>
         {
             entity.Property(e => e.ShareStatus).HasMaxLength(30);

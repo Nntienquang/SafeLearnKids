@@ -87,17 +87,4 @@
         <div class="empty" style="margin:12px 18px">Không có dòng nào khớp bộ lọc.</div>
     }
 </div>
-@if (Model.TotalPages > 1)
-{
-    <nav class="sl-row" style="gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap" aria-label="Phân trang">
-        @if (Model.Page > 1)
-        {
-            <a class="sl-btn sl-btn-sm" asp-action="Index" asp-all-route-data="@(new Dictionary<string, string>(query.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!)) { ["page"] = (Model.Page - 1).ToString() })">Trang trước</a>
-        }
-        <span class="muted" style="align-self:center">Trang @Model.Page / @Model.TotalPages</span>
-        @if (Model.Page < Model.TotalPages)
-        {
-            <a class="sl-btn sl-btn-sm" asp-action="Index" asp-all-route-data="@(new Dictionary<string, string>(query.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!)) { ["page"] = (Model.Page + 1).ToString() })">Trang sau</a>
-        }
-    </nav>
-}
+<partial name="_Pager" model="new PagerModel(Paging.Of(Model.Matching, Model.Page))" />

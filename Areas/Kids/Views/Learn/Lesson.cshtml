@@ -47,11 +47,60 @@
                             break;
                         case "Video":
                             <div style="position:relative;padding-top:56.25%;border-radius:24px;overflow:hidden;background:#000">
-                                <iframe src="https://www.youtube-nocookie.com/embed/@(part.VideoId)?rel=0&amp;modestbranding=1" title="@(part.Title ?? lesson.Title)"
+                                @* A stretch of a video with questions in it plays only from StartSec to EndSec. *@
+                                <iframe src="https://www.youtube-nocookie.com/embed/@(part.VideoId)?rel=0&amp;modestbranding=1@(part.StartSec is > 0 ? $"&start={part.StartSec}" : "")@(part.EndSec is { } end ? $"&end={end}" : "")" title="@(part.Title ?? lesson.Title)"
                                         style="position:absolute;inset:0;width:100%;height:100%;border:0" loading="lazy"
                                         referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation"
                                         allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>
                             </div>
+                            break;
+                        case "Checkpoint" when part.Checkpoint is { } question:
+                            <div class="kf" style="font-size:22px;line-height:1.5">@question.Text</div>
+                            @if (current)
+                            {
+                                var wrong = TempData["CheckpointWrong"] is int picked ? picked : (int?)null;
+                                if (wrong is not null)
+                                {
+                                    @* A wrong answer: the full explanation, then the child chooses to try again or to go on. *@
+                                    <div class="banner t-a" role="alert" style="flex-direction:column;align-items:flex-start;gap:8px;font-weight:600;font-size:17px;line-height:1.6">
+                                        <span><i class="ic ic-info"></i> Chưa đúng rồi! Con xem giải thích nhé.</span>
+                                        @if (question.RightAnswer is not null)
+                                        {
+                                            <span>Đáp án đúng: <b>@question.RightAnswer</b></span>
+                                        }
+                                        @if (question.Explanation is not null)
+                                        {
+                                            <span style="font-weight:500">Vì sao: @question.Explanation</span>
+                                        }
+                                        @if (question.KidExplanation is not null && question.KidExplanation != question.Explanation)
+                                        {
+                                            <span style="font-weight:500">Nói cách khác: @question.KidExplanation</span>
+                                        }
+                                        @if (i > 0)
+                                        {
+                                            <a href="#part-@i">Xem lại đoạn video phía trên</a>
+                                        }
+                                        <form asp-action="Skip" asp-route-id="@lesson.Id" method="post">
+                                            <input type="hidden" name="option" value="@wrong" />
+                                            <button class="k-btn y" type="submit"><i class="ic ic-arrowr"></i>Bỏ qua, xem tiếp video</button>
+                                        </form>
+                                    </div>
+                                    <p class="k-note" style="margin:0">Hoặc con chọn lại đáp án bên dưới để thử lại.</p>
+                                }
+                                <form asp-action="Answer" asp-route-id="@lesson.Id" method="post" style="display:flex;flex-direction:column;gap:10px">
+                                    @foreach (var choice in question.Options)
+                                    {
+                                        <label class="sl-row" style="gap:12px;padding:14px 16px;border-radius:18px;border:2px solid @(choice.Id == wrong ? "var(--rose)" : "var(--line)");font-weight:700;font-size:18px;cursor:pointer">
+                                            <input type="radio" name="option" value="@choice.Id" required style="width:22px;height:22px" />@choice.Text
+                                        </label>
+                                    }
+                                    <button class="k-btn" type="submit" style="align-self:flex-start"><i class="ic ic-check"></i>@(wrong is null ? "Trả lời" : "Thử lại")</button>
+                                </form>
+                            }
+                            else
+                            {
+                                <p class="k-note" style="margin:0"><i class="ic ic-check"></i> Con đã làm câu này.</p>
+                            }
                             break;
                         case "Image":
                             <img src="@part.FileUrl" alt="@(part.Title ?? lesson.Title)" style="max-width:100%;border-radius:20px" loading="lazy" />
@@ -60,7 +109,7 @@
                             <partial name="_PdfViewer" model="(part.FileUrl!, part.Title ?? part.FileName ?? lesson.Title)" />
                             break;
                     }
-                    @if (current)
+                    @if (current && part.Kind != "Checkpoint")
                     {
                         <form asp-action="Next" asp-route-id="@lesson.Id" method="post">
                             <button class="k-btn" type="submit"><i class="ic ic-check"></i>Con xong phần này rồi</button>

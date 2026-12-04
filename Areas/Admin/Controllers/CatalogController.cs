@@ -18,7 +18,7 @@ public class CatalogController(
     LessonFileStorage files,
     IServiceProvider services) : Controller
 {
-    private const int PageSize = 20;
+    private const int PageSize = Paging.PageSize;
     private const int MaxTags = 10;
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
     private const string Stale = "Bài học vừa được thay đổi ở nơi khác. Trang đã tải lại bản mới nhất, hãy kiểm tra rồi lưu lại.";
@@ -387,6 +387,54 @@ public class CatalogController(
         return RedirectToAction(nameof(EditLesson), new { id });
     }
 
+    // ---------- questions placed in a video (written by hand) ----------
+
+    [HttpGet("admin-lesson/{id:int}/contents/{contentId:int}/checkpoints")]
+    public async Task<IActionResult> Checkpoints(int id, int contentId, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        if (!await LessonAccess.Standard(db).AnyAsync(item => item.Id == id, cancellationToken)) return NotFound();
+        var model = await VideoCheckpointService.EditorAsync(db, id, contentId, cancellationToken);
+        if (model is null) return NotFound();
+        model.NewQuestionUrl = $"/admin-questions/new?lesson={id}";
+        model.BackUrl = Url.Action(nameof(EditLesson), new { id })!;
+        model.AddUrl = Url.Action(nameof(AddCheckpoint), new { id, contentId })!;
+        model.DeleteUrlPrefix = $"/admin-lesson/{id}/contents/{contentId}/checkpoints/";
+        return View("VideoCheckpoints", model);
+    }
+
+    [HttpPost("admin-lesson/{id:int}/contents/{contentId:int}/checkpoints")]
+    public async Task<IActionResult> AddCheckpoint(int id, int contentId, [FromForm] string? time, [FromForm] int? questionId, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        if (!await LessonAccess.Standard(db).AnyAsync(item => item.Id == id, cancellationToken)) return NotFound();
+        if (await VideoCheckpointService.AddAsync(db, id, contentId, time, questionId, cancellationToken) is { } problem)
+            TempData["Error"] = problem;
+        else
+        {
+            await TouchAsync(db, id, cancellationToken);
+            if (!await SaveAsync(db, cancellationToken)) TempData["Error"] = SaveFailed;
+            else
+            {
+                await activity.ContentActionAsync(ActorId, "Lesson", id, "AddVideoCheckpoint", time);
+                TempData["Info"] = $"Đã đặt câu hỏi tại {time}.";
+            }
+        }
+        return RedirectToAction(nameof(Checkpoints), new { id, contentId });
+    }
+
+    [HttpPost("admin-lesson/{id:int}/contents/{contentId:int}/checkpoints/{checkpointId:int}/delete")]
+    public async Task<IActionResult> DeleteCheckpoint(int id, int contentId, int checkpointId, CancellationToken cancellationToken)
+    {
+        if (Db is not { } db) return View("SqlOnly");
+        if (!await LessonAccess.Standard(db).AnyAsync(item => item.Id == id, cancellationToken)) return NotFound();
+        if (!await VideoCheckpointService.RemoveAsync(db, id, contentId, checkpointId, cancellationToken)) return NotFound();
+        await TouchAsync(db, id, cancellationToken);
+        if (!await SaveAsync(db, cancellationToken)) TempData["Error"] = SaveFailed;
+        else TempData["Info"] = "Đã gỡ câu hỏi khỏi video.";
+        return RedirectToAction(nameof(Checkpoints), new { id, contentId });
+    }
+
     private static IQueryable<Lesson> LessonQuery(SafeLearnDbContext db, int? subject, int? grade, string? status, string? type, int? tag, string? q)
     {
         var query = LessonAccess.Standard(db).AsNoTracking();
@@ -583,6 +631,7 @@ public class CatalogController(
                 content.FileUrl,
                 content.FileName,
                 VideoTitle = content.SourceVideo == null ? null : content.SourceVideo.Title,
+                Checkpoints = content.VideoCheckpoints.Count,
                 VideoStatus = content.SourceVideo == null ? null : content.SourceVideo.Status == "Approved"
                     && (!content.SourceVideo.SourceVideoSources.Any() || content.SourceVideo.SourceVideoSources.Any(link => link.Source.Status == "Approved")) ? "Approved" : "Unavailable"
             }).ToList()
@@ -609,7 +658,7 @@ public class CatalogController(
                     "Reading" => content.Body is { Length: > 120 } body ? body[..120] + "…" : content.Body,
                     "Video" => content.VideoTitle,
                     _ => content.FileName
-                }, content.FileUrl, content.VideoStatus)).ToList()
+                }, content.FileUrl, content.VideoStatus, content.Checkpoints)).ToList()
         };
         await FillOptionsAsync(db, model, cancellationToken);
         return model;
