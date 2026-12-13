@@ -16,29 +16,42 @@
         <button class="k-pill" type="submit" aria-pressed="@(lesson.Favorite ? "true" : "false")" style="@(lesson.Favorite ? "color:var(--rose-text)" : "")"><i class="ic ic-heart"></i>@(lesson.Favorite ? "Đã thích" : "Yêu thích")</button>
     </form>
 </div>
-@if (TempData["Kid"] is string praise)
-{
-    <div class="banner t-g" role="status" style="font-weight:700;font-size:16px"><i class="ic ic-trophy"></i>@praise</div>
-}
 @if (TempData["Badge"] is string badge)
 {
     <a class="banner t-p" role="status" href="/kids-badges" style="font-weight:700;font-size:16px"><i class="ic ic-trophy"></i>@badge</a>
 }
 <div style="display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start">
     <div class="sl-col" style="flex:2 1 560px;min-width:0;gap:16px">
-        @for (var i = 0; i < total; i++)
+        @if (total > 0)
         {
+            @* One part at a time, like a slide. ?p= opens a part already learned again; later parts stay locked. *@
+            var reached = lesson.Done ? total - 1 : Math.Min(Model.SectionsDone, total - 1);
+            var i = Math.Clamp(int.TryParse(Context.Request.Query["p"], out var asked) ? asked : (lesson.Done ? 0 : reached), 0, reached);
             var part = Model.Sections[i];
             var current = !lesson.Done && i == Model.SectionsDone;
-            var locked = !lesson.Done && i > Model.SectionsDone;
-            <section class="k-card" id="@(current ? "current" : $"part-{i + 1}")" style="display:flex;flex-direction:column;gap:14px;@(locked ? "opacity:.5" : "")" aria-label="Phần @(i + 1)">
-                <div class="sl-row" style="gap:12px"><span class="ib t-@Model.Look.Tone"><i class="ic ic-@(i < Model.SectionsDone || lesson.Done ? "check" : LessonKind.Icon(part.Kind))"></i></span><div class="kf grow" style="font-size:22px">Phần @(i + 1): @(part.Title ?? LessonKind.ContentLabel(part.Kind))</div></div>
-                @if (locked)
+            <section class="k-card" id="current" style="display:flex;flex-direction:column;gap:16px" aria-label="Phần @(i + 1) trên @total">
+                <nav class="sl-row" style="gap:8px;flex-wrap:wrap" aria-label="Các phần của bài">
+                    @for (var k = 0; k < total; k++)
+                    {
+                        var learned = lesson.Done || k < Model.SectionsDone;
+                        if (k <= reached)
+                        {
+                            <a class="k-pill@(k == i ? " p" : "")" href="@Url.Action("Lesson", new { id = lesson.Id, p = k })#current" aria-current="@(k == i ? "step" : null)"
+                               style="height:40px;padding:0 14px" title="Phần @(k + 1): @(Model.Sections[k].Title ?? LessonKind.ContentLabel(Model.Sections[k].Kind))">
+                                @if (learned) { <i class="ic ic-check"></i> }@(k + 1)
+                            </a>
+                        }
+                        else
+                        {
+                            <span class="k-pill" style="height:40px;padding:0 14px;opacity:.45;cursor:default" title="Con học xong phần trước để mở phần này nhé."><i class="ic ic-lock"></i>@(k + 1)</span>
+                        }
+                    }
+                </nav>
+                @if (TempData["Kid"] is string praise)
                 {
-                    <p class="k-note">Con học xong phần trước để mở phần này nhé.</p>
+                    <div class="banner t-g" role="status" style="font-weight:700;font-size:18px"><i class="ic ic-trophy"></i>@praise</div>
                 }
-                else
-                {
+                <div class="sl-row" style="gap:12px"><span class="ib t-@Model.Look.Tone"><i class="ic ic-@(i < Model.SectionsDone || lesson.Done ? "check" : LessonKind.Icon(part.Kind))"></i></span><div class="kf grow" style="font-size:22px">Phần @(i + 1)/@total: @(part.Title ?? LessonKind.ContentLabel(part.Kind))</div></div>
                     @switch (part.Kind)
                     {
                         case "Reading":
@@ -47,9 +60,11 @@
                             break;
                         case "Video":
                             <div style="position:relative;padding-top:56.25%;border-radius:24px;overflow:hidden;background:#000">
-                                @* A stretch of a video with questions in it plays only from StartSec to EndSec. *@
-                                <iframe src="https://www.youtube-nocookie.com/embed/@(part.VideoId)?rel=0&amp;modestbranding=1@(part.StartSec is > 0 ? $"&start={part.StartSec}" : "")@(part.EndSec is { } end ? $"&end={end}" : "")" title="@(part.Title ?? lesson.Title)"
-                                        style="position:absolute;inset:0;width:100%;height:100%;border:0" loading="lazy"
+                                @* A stretch of a video with questions in it plays only from StartSec to EndSec. YouTube's own end=
+                                   jumps to the end of the whole video, so kid-video.js pauses at EndSec and opens the question instead. *@
+                                <iframe src="https://www.youtube-nocookie.com/embed/@(part.VideoId)?rel=0&amp;modestbranding=1&amp;playsinline=1&amp;enablejsapi=1@(part.StartSec is > 0 ? $"&start={part.StartSec}" : "")" title="@(part.Title ?? lesson.Title)"
+                                        data-kid-video data-start="@(part.StartSec ?? 0)" data-end="@part.EndSec" data-current="@(current ? "1" : "0")"
+                                        style="position:absolute;inset:0;width:100%;height:100%;border:0" loading="@(current ? "eager" : "lazy")"
                                         referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation"
                                         allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>
                             </div>
@@ -78,7 +93,7 @@
                                         }
                                         @if (i > 0)
                                         {
-                                            <a href="#part-@i">Xem lại đoạn video phía trên</a>
+                                            <a href="@Url.Action("Lesson", new { id = lesson.Id, p = i - 1 })#current">Xem lại đoạn video vừa rồi</a>
                                         }
                                         <form asp-action="Skip" asp-route-id="@lesson.Id" method="post">
                                             <input type="hidden" name="option" value="@wrong" />
@@ -109,16 +124,29 @@
                             <partial name="_PdfViewer" model="(part.FileUrl!, part.Title ?? part.FileName ?? lesson.Title)" />
                             break;
                     }
+                <div class="sl-row" style="gap:12px;flex-wrap:wrap;align-items:flex-start">
+                    @if (i > 0)
+                    {
+                        <a class="k-btn w" href="@Url.Action("Lesson", new { id = lesson.Id, p = i - 1 })#current"><i class="ic ic-arrowl"></i>Phần trước</a>
+                    }
                     @if (current && part.Kind != "Checkpoint")
                     {
-                        <form asp-action="Next" asp-route-id="@lesson.Id" method="post">
+                        <form asp-action="Next" asp-route-id="@lesson.Id" method="post" id="next-part">
                             <button class="k-btn" type="submit"><i class="ic ic-check"></i>Con xong phần này rồi</button>
+                            @if (part.Kind == "Video")
+                            {
+                                <p class="k-note" id="next-part-hint" hidden style="margin:8px 0 0">Con xem hết đoạn video để mở phần tiếp theo nhé.</p>
+                            }
                         </form>
                     }
-                }
+                    else if (i < reached)
+                    {
+                        <a class="k-btn" href="@Url.Action("Lesson", new { id = lesson.Id, p = i + 1 })#current">Phần tiếp<i class="ic ic-arrowr"></i></a>
+                    }
+                </div>
             </section>
         }
-        @if (total == 0)
+        else
         {
             <div class="empty">Bài này đang được ba mẹ và thầy cô chuẩn bị thêm nội dung.</div>
         }
@@ -176,3 +204,4 @@
     </div>
 </div>
 </main>
+<script src="~/js/kid-video.js" asp-append-version="true"></script>

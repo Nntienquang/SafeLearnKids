@@ -93,7 +93,7 @@ def checks(url, directory):
         form(author, "/kids-picker", f"/kids-picker/{author_kid}")
         lesson_page = f"/kids-lesson?id={lesson}"
         body = author.request(lesson_page)[2]
-        check("end=90" in body and "start=90" not in body and "Cau mot" not in body,
+        check('data-end="90"' in body and "start=90" not in body and "Cau mot" not in body,
               "the child sees the first stretch (0–1:30) only; the question and the rest stay locked")
         progress = lambda: sql(f"SELECT ProgressPercent FROM dbo.LessonActivities WHERE LessonId={lesson} AND ChildProfileId={author_kid};")
         form(author, lesson_page, f"/kids-lesson/{lesson}/next")
@@ -110,7 +110,7 @@ def checks(url, directory):
               and "Giai thich" in body and "Bỏ qua, xem tiếp video" in body and "Thử lại" in body,
               "a wrong answer shows the right answer and the explanation, with 'try again' and 'skip'")
         form(author, lesson_page, f"/kids-lesson/{lesson}/answer", [("option", right1)])
-        check(progress() == "40" and "start=90&end=180" in author.request(lesson_page)[2], "the right answer opens the next stretch (1:30–3:00)")
+        check(progress() == "40" and all(part in author.request(lesson_page)[2] for part in ("start=90", 'data-end="180"')), "the right answer opens the next stretch (1:30–3:00)")
         form(author, lesson_page, f"/kids-lesson/{lesson}/next")
         check(progress() == "60" and "Cau hai" in author.request(lesson_page)[2], "after the second stretch question 2 shows")
         form(author, lesson_page, f"/kids-lesson/{lesson}/skip")
