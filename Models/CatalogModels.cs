@@ -214,7 +214,9 @@ public class LibraryViewModel
 // For the child's lesson a video with checkpoints is cut into parts: StartSec/EndSec bound a "Video" part,
 // and a "Checkpoint" part carries the question asked between two of them.
 public record LibraryContent(string Kind, string? Title, string? Body, string? VideoId, string? FileUrl, string? FileName,
-    int? StartSec = null, int? EndSec = null, KidCheckpoint? Checkpoint = null);
+    int? StartSec = null, int? EndSec = null, KidCheckpoint? Checkpoint = null,
+    // A whole video watched again after the lesson is done: the questions that were in it, shown with the child's answers.
+    IReadOnlyList<KidCheckpoint>? Recap = null);
 
 public class LibraryDetailViewModel
 {

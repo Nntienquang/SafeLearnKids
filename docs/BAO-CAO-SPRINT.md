@@ -192,10 +192,13 @@ Mẹo đọc code nhanh:
 
 **Câu hỏi trắc nghiệm giữa video (soạn tay)**: admin/phụ huynh đặt câu đã duyệt vào mốc thời gian của video; bé xem tới mốc thì làm câu hỏi, đúng thì xem tiếp, sai thì xem giải thích chi tiết rồi thử lại hoặc bỏ qua.
 - Dữ liệu: bảng `VideoCheckpoints` (`Models/Entities/VideoCheckpoint.cs`, tạo trong `Services/SchemaUpdater.cs`).
-- Nghiệp vụ: `Services/VideoCheckpointService.cs` (kiểm tra mốc, cắt video thành đoạn bằng `start`/`end` của YouTube).
+- Nghiệp vụ: `Services/VideoCheckpointService.cs` (kiểm tra mốc, cắt video thành đoạn). Đoạn bắt đầu bằng `start` của YouTube; điểm dừng do `wwwroot/js/kid-video.js` canh (không dùng `end` vì YouTube nhảy tới cuối video), kèm chống tua và khóa nút tới khi xem hết đoạn.
+- Bé học theo dạng slide: mỗi lần một phần, có dãy số phần ở trên (`?p=` để xem lại phần đã học).
+- Giải thích luồng code chi tiết hơn: `docs/LUONG-CODE-THEO-SPRINT.md`.
 - Soạn: `CatalogController.Checkpoints` (admin), `FamilyLessonsController.Checkpoints` (phụ huynh), giao diện chung `Views/Shared/_VideoCheckpointEditor.cshtml`, `wwwroot/js/video-checkpoints.js`.
 - Bé học: `LearnController.Answer` và `Skip`, `Areas/Kids/Views/Learn/Lesson.cshtml`.
-- Test: `smoke-video-checkpoints.py` (VC-01 → VC-30).
+- Làm rồi không làm lại: bảng `CheckpointAnswers` (`Models/Entities/CheckpointAnswer.cs`) lưu câu trả lời của bé; `LearnController.CatchUp` bỏ qua câu đã làm; bài đã xong mở lại thì video phát liền (`VideoCheckpointService.Whole`) kèm phần xem lại câu trả lời (`Views/Learn/_CheckpointAnswer.cshtml`). Bài tập đã nộp mở trang kết quả thay vì bắt đầu lượt mới (`KidQuizCard.Finished`).
+- Test: `smoke-video-checkpoints.py` (VC-01 → VC-35).
 
 **Trợ lý AI cho phụ huynh (key riêng, lượt AI, mua gói)**: AI dùng key riêng của phụ huynh trước, rồi tới lượt AI trên key hệ thống (tặng 5 lượt, mua thêm gói), cuối cùng là bộ gợi ý cục bộ.
 - Dữ liệu: `ParentAiAccounts`, `AiCreditOrders`, `AiUsageLogs` (`Models/Entities/ParentAi.cs`).

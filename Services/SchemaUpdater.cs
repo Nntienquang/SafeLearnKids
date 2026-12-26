@@ -82,6 +82,25 @@ public static class SchemaUpdater
             CREATE INDEX IX_VideoCheckpoints_QuestionId ON dbo.VideoCheckpoints(QuestionId);
         END
         """,
+        // What each child answered to each video question, so a question answered once is never asked again.
+        """
+        IF OBJECT_ID(N'dbo.CheckpointAnswers', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.CheckpointAnswers (
+                Id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_CheckpointAnswers PRIMARY KEY,
+                ChildProfileId int NOT NULL CONSTRAINT FK_CheckpointAnswers_ChildProfiles REFERENCES dbo.ChildProfiles(Id) ON DELETE CASCADE,
+                VideoCheckpointId int NOT NULL CONSTRAINT FK_CheckpointAnswers_VideoCheckpoints REFERENCES dbo.VideoCheckpoints(Id) ON DELETE CASCADE,
+                QuestionId int NOT NULL,
+                SelectedOptionId int NULL,
+                IsCorrect bit NOT NULL CONSTRAINT DF_CheckpointAnswers_IsCorrect DEFAULT (0),
+                Skipped bit NOT NULL CONSTRAINT DF_CheckpointAnswers_Skipped DEFAULT (0),
+                Tries int NOT NULL CONSTRAINT DF_CheckpointAnswers_Tries DEFAULT (0) CONSTRAINT CK_CheckpointAnswers_Tries CHECK (Tries >= 0),
+                AnsweredAt datetime2 NOT NULL CONSTRAINT DF_CheckpointAnswers_AnsweredAt DEFAULT (sysutcdatetime())
+            );
+            CREATE UNIQUE INDEX UX_CheckpointAnswers_Child_Checkpoint ON dbo.CheckpointAnswers(ChildProfileId, VideoCheckpointId);
+            CREATE INDEX IX_CheckpointAnswers_VideoCheckpointId ON dbo.CheckpointAnswers(VideoCheckpointId);
+        END
+        """,
         // AI for parents: their own encrypted key or credits on the system key, credit packs bought, and every AI use.
         """
         IF OBJECT_ID(N'dbo.ParentAiAccounts', N'U') IS NULL

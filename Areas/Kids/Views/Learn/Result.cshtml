@@ -31,11 +31,12 @@
     {
         <div class="banner t-a" style="font-weight:700"><i class="ic ic-cal"></i>Con nộp sau hạn @Model.DueDate?.ToString("dd/MM"). Lần sau con làm sớm hơn nhé.</div>
     }
-    <p class="k-note" style="margin:0">@(Model.Passed ? "Con đã đạt bài tập này." : "Con xem lại giải thích bên dưới rồi làm lại nhé.")</p>
+    <p class="k-note" style="margin:0">@(Model.Passed ? "Con đã đạt bài tập này, không cần làm lại nữa." : "Con xem lại giải thích bên dưới rồi làm lại nhé.")</p>
     <div class="sl-row" style="gap:12px;flex-wrap:wrap;justify-content:center">
         @if (Model.CanRetry)
         {
-            <a class="sl-btn sl-btn-lg" href="/kids-quiz?id=@Model.QuizId"><i class="ic ic-refresh"></i>Làm lại</a>
+            @* Passed: retrying is only a choice, to beat the score. *@
+            <a class="sl-btn sl-btn-lg" href="/kids-quiz?id=@Model.QuizId"><i class="ic ic-refresh"></i>@(Model.Passed ? "Làm lại cho điểm cao hơn" : "Làm lại")</a>
         }
         <a class="sl-btn sl-btn-lg" href="/kids-lesson?id=@Model.LessonId"><i class="ic ic-book"></i>Xem lại bài học</a>
         <a class="k-btn" href="/kids-home">Về trang học</a>

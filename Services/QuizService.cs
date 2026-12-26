@@ -26,7 +26,10 @@ public static class QuizService
             quiz.Assignments.Where(item => item.ChildProfileId == kidId && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress))
                 .Select(item => item.DueDate).FirstOrDefault(),
             quiz.QuizAttempts.Where(item => item.ChildProfileId == kidId && item.SubmittedAt != null).Max(item => item.ScorePercent),
-            quiz.Assignments.Any(item => item.ChildProfileId == kidId && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress))));
+            quiz.Assignments.Any(item => item.ChildProfileId == kidId && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress)),
+            // The latest result: a quiz already done opens it rather than a new attempt (retrying stays a choice on the result page).
+            quiz.QuizAttempts.Where(item => item.ChildProfileId == kidId && item.SubmittedAt != null)
+                .OrderByDescending(item => item.SubmittedAt).Select(item => (long?)item.Id).FirstOrDefault()));
 
     // The questions of an attempt in the order the child saw them. The order is fixed per attempt (seeded by its id),
     // so a reload or the result page shows the same order.

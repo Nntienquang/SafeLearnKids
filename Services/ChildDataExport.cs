@@ -37,6 +37,13 @@ public static class ChildDataExport
                         question = answer.Question.Text, chosen = answer.SelectedOption != null ? answer.SelectedOption.Text : null, answer.IsCorrect, answer.AnsweredAt
                     }).ToList()
                 }).ToListAsync(cancellationToken),
+            videoQuestionAnswers = await db.CheckpointAnswers.AsNoTracking().Where(item => item.ChildProfileId == childId).OrderBy(item => item.AnsweredAt)
+                .Select(item => new
+                {
+                    lesson = item.VideoCheckpoint.LessonContent.Lesson.Title, question = item.VideoCheckpoint.Question.Text, item.VideoCheckpoint.AtSec,
+                    chosen = db.QuestionOptions.Where(option => option.Id == item.SelectedOptionId).Select(option => option.Text).FirstOrDefault(),
+                    item.IsCorrect, item.Skipped, item.Tries, item.AnsweredAt
+                }).ToListAsync(cancellationToken),
             dailyUsage = await db.DailyUsages.AsNoTracking().Where(item => item.ChildProfileId == childId).OrderBy(item => item.UsageDate)
                 .Select(item => new { item.UsageDate, item.Seconds }).ToListAsync(cancellationToken),
             sessions = await db.LearningSessions.AsNoTracking().Where(item => item.ChildProfileId == childId).OrderBy(item => item.StartedAt)

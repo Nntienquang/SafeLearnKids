@@ -68,10 +68,23 @@
                                         referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation"
                                         allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>
                             </div>
+                            @if (part.Recap is { Count: > 0 } recap)
+                            {
+                                @* The lesson is done: the video plays straight through and its questions are not asked again. *@
+                                <details class="k-card" style="padding:14px 18px">
+                                    <summary class="b" style="cursor:pointer"><i class="ic ic-check"></i> Con đã làm @recap.Count câu hỏi trong video này. Xem lại câu trả lời</summary>
+                                    <ol style="margin:12px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:10px">
+                                        @foreach (var placed in recap)
+                                        {
+                                            <li><partial name="_CheckpointAnswer" model="(placed, Model.CheckpointAnswers.GetValueOrDefault(placed.CheckpointId), true)" /></li>
+                                        }
+                                    </ol>
+                                </details>
+                            }
                             break;
                         case "Checkpoint" when part.Checkpoint is { } question:
                             <div class="kf" style="font-size:22px;line-height:1.5">@question.Text</div>
-                            @if (current)
+                            @if (current && Model.CheckpointAnswers.GetValueOrDefault(question.CheckpointId) is not { Done: true })
                             {
                                 var wrong = TempData["CheckpointWrong"] is int picked ? picked : (int?)null;
                                 if (wrong is not null)
@@ -114,7 +127,7 @@
                             }
                             else
                             {
-                                <p class="k-note" style="margin:0"><i class="ic ic-check"></i> Con đã làm câu này.</p>
+                                <partial name="_CheckpointAnswer" model="(question, Model.CheckpointAnswers.GetValueOrDefault(question.CheckpointId), false)" />
                             }
                             break;
                         case "Image":
@@ -181,7 +194,15 @@
                 <div class="kf" style="font-size:22px">Làm bài tập</div>
                 @foreach (var quiz in Model.Quizzes)
                 {
-                    <a class="k-btn@(quiz.Assigned ? " y" : "")" href="/kids-quiz?id=@quiz.Id" style="justify-content:center"><i class="ic ic-pen"></i>@quiz.Title</a>
+                    @if (quiz.Finished)
+                    {
+                        @* Done already: open the result; the child can still retry from there if they want. *@
+                        <a class="k-btn w" href="/kids-result?id=@quiz.LastAttemptId" style="justify-content:center"><i class="ic ic-check"></i>@quiz.Title · Đã làm</a>
+                    }
+                    else
+                    {
+                        <a class="k-btn@(quiz.Assigned ? " y" : "")" href="/kids-quiz?id=@quiz.Id" style="justify-content:center"><i class="ic ic-pen"></i>@quiz.Title</a>
+                    }
                     <span class="k-note">@quiz.Questions câu@(quiz.TimeLimitSec is { } limit ? $" · {(limit + 59) / 60} phút" : "")@(quiz.DueDate is { } quizDue ? " · Hạn nộp " + quizDue.ToString("dd/MM") : "")@(quiz.BestScore is { } best ? $" · Điểm cao nhất {best:0.#}%" : "")</span>
                 }
             </div>

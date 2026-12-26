@@ -36,7 +36,14 @@ public class VideoCheckpointEditorViewModel
 
 // The question a child answers between two parts of a video. The right answer and the explanations are shown
 // only after a wrong answer, together with "try again" and "skip".
-public record KidCheckpoint(int QuestionId, string Text, IReadOnlyList<KidCheckpointOption> Options, string? Explanation,
-    string? KidExplanation = null, string? RightAnswer = null);
+public record KidCheckpoint(int CheckpointId, int QuestionId, string Text, IReadOnlyList<KidCheckpointOption> Options, string? Explanation,
+    string? KidExplanation = null, string? RightAnswer = null, int AtSec = 0);
+
+// What the child already answered to a checkpoint. Done (right, or skipped after a wrong answer) means the question
+// is never asked again, also when the video is watched again.
+public record KidCheckpointAnswer(int? SelectedOptionId, string? SelectedText, bool IsCorrect, bool Skipped, int Tries)
+{
+    public bool Done => IsCorrect || Skipped;
+}
 
 public record KidCheckpointOption(int Id, string Text);

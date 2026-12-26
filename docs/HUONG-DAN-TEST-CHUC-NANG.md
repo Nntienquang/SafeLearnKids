@@ -578,6 +578,11 @@ Người soạn (admin với bài chuẩn, phụ huynh với bài của gia đì
 | VC-28 | Bé | Học hết các phần | "Con học xong rồi" bấm được, tiến độ 100% |
 | VC-29 | Bé | Câu hỏi bị admin đưa về Nháp/Lưu trữ, hoặc video bị chặn | Câu đó không còn chặn video; video bị chặn thì cả phần không hiện |
 | VC-30 | Admin | Bài chuẩn: đặt câu ở `0:45` | Lưu, có ghi nhật ký hoạt động "AddVideoCheckpoint" |
+| VC-31 | Bé | Trả lời câu hỏi (sai rồi đúng, hoặc sai rồi bỏ qua) | Lưu vào `CheckpointAnswers`: đáp án đã chọn, đúng/sai, số lần thử, có bỏ qua không |
+| VC-32 | Bé | Học xong bài, mở lại bài | Video phát liền cả bài, không dừng ở mốc, không còn ô trả lời |
+| VC-33 | Bé | Mở lại bài đã xong | Dưới video có "Con đã làm N câu hỏi trong video này": câu hỏi, đáp án bé chọn, đáp án đúng |
+| VC-34 | Bé | Gửi thẳng đáp án vào bài đã xong | Không đổi gì: câu đã làm không làm lại được |
+| VC-35 | PH/Admin | Bé đã trả lời câu 1, sau đó bài bị thêm/bớt mốc | Bé không bị hỏi lại câu 1, học tiếp phần sau |
 
 ### Giải thích nghiệp vụ
 - **Câu hỏi được soạn tay và duyệt trước**: mốc chỉ nhận câu **đã duyệt** của chính bài đó, có ≥ 2 đáp án và đúng 1 đáp án đúng, nên không có nội dung chưa kiểm tra nào tới tay trẻ.
@@ -585,9 +590,11 @@ Người soạn (admin với bài chuẩn, phụ huynh với bài của gia đì
 - **Server quyết định tiến độ**: bé chỉ qua được phần câu hỏi bằng cách trả lời đúng, hoặc sau khi đã trả lời sai thì bấm bỏ qua (server kiểm tra đáp án gửi kèm đúng là đáp án sai của câu đang hỏi). Trình duyệt không biết đáp án đúng trước khi bé trả lời.
 - **Giới hạn**: tối đa 8 câu/video, cách nhau ≥ 10 giây, để bé không bị ngắt quãng liên tục.
 - **Dữ liệu**: bảng `VideoCheckpoints` (phần video, giây, câu hỏi), app tự tạo khi khởi động (`Services/SchemaUpdater.cs`). Xóa phần video hoặc xóa câu hỏi thì mốc tự xóa theo.
+- **Làm rồi thì không làm lại**: câu trả lời của bé được lưu trong bảng `CheckpointAnswers` (mỗi bé một dòng cho mỗi mốc). Câu đã đúng hoặc đã bỏ qua thì không bao giờ hỏi lại, kể cả khi bài bị thêm/bớt mốc làm lệch thứ tự phần. Bài đã xong mở lại thì video phát liền, kèm phần xem lại câu trả lời.
+- **Bài tập đã làm**: thẻ bài tập đã nộp (và ba mẹ không giao lại) hiện "Đã làm · Xem kết quả" và mở trang kết quả, không tự bắt đầu lượt mới. Bé vẫn có thể bấm "Làm lại cho điểm cao hơn" nếu muốn.
 
 ### Test tự động
-`py scripts/smoke-video-checkpoints.py` (build trước; tự tạo và tự dọn dữ liệu riêng): **35/35 PASS**. Bao phủ VC-01–09, 11–15, 17, 19–26, 28, 30. Các ca còn lại (VC-10 nút lấy thời điểm, VC-16, VC-18 video tự dừng, VC-27, VC-29) kiểm tra bằng tay trên trình duyệt.
+`py scripts/smoke-video-checkpoints.py` (build trước; tự tạo và tự dọn dữ liệu riêng): **41/41 PASS**. Bao phủ VC-01–09, 11–15, 17, 19–26, 28, 30–35. Các ca còn lại (VC-10 nút lấy thời điểm, VC-16, VC-18 video tự dừng, VC-27, VC-29) kiểm tra bằng tay trên trình duyệt.
 
 ---
 
