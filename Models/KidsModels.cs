@@ -71,6 +71,8 @@ public class KidLessonViewModel
     public int SectionsDone { get; init; }
     public string? AssignmentNote { get; init; }
     public IReadOnlyList<KidQuizCard> Quizzes { get; init; } = [];
+    // The child's answers to the questions placed in this lesson's videos, by checkpoint id.
+    public IReadOnlyDictionary<int, KidCheckpointAnswer> CheckpointAnswers { get; init; } = new Dictionary<int, KidCheckpointAnswer>();
 }
 
 public class KidSearchViewModel

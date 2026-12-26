@@ -13,6 +13,8 @@ public partial class SafeLearnDbContext
 
     public virtual DbSet<VideoCheckpoint> VideoCheckpoints { get; set; }
 
+    public virtual DbSet<CheckpointAnswer> CheckpointAnswers { get; set; }
+
     public virtual DbSet<ParentAiAccount> ParentAiAccounts { get; set; }
 
     public virtual DbSet<AiCreditOrder> AiCreditOrders { get; set; }
@@ -61,6 +63,16 @@ public partial class SafeLearnDbContext
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())");
             entity.HasOne(d => d.LessonContent).WithMany(p => p.VideoCheckpoints).HasForeignKey(d => d.LessonContentId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(d => d.Question).WithMany().HasForeignKey(d => d.QuestionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CheckpointAnswer>(entity =>
+        {
+            entity.ToTable("CheckpointAnswers");
+            entity.HasIndex(e => new { e.ChildProfileId, e.VideoCheckpointId }, "UX_CheckpointAnswers_Child_Checkpoint").IsUnique();
+            entity.HasIndex(e => e.VideoCheckpointId, "IX_CheckpointAnswers_VideoCheckpointId");
+            entity.Ignore(e => e.Done);
+            entity.HasOne(d => d.ChildProfile).WithMany().HasForeignKey(d => d.ChildProfileId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(d => d.VideoCheckpoint).WithMany().HasForeignKey(d => d.VideoCheckpointId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Lesson>(entity =>

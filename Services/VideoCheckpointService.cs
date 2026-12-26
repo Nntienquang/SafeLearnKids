@@ -114,15 +114,55 @@ public static class VideoCheckpointService
             .OrderBy(item => item.AtSec)
             .Select(item => new
             {
-                item.LessonContentId, item.AtSec, item.QuestionId, item.Question.Text,
+                item.Id, item.LessonContentId, item.AtSec, item.QuestionId, item.Question.Text,
                 item.Question.Explanation, item.Question.KidExplanation,
                 Right = item.Question.QuestionOptions.Where(option => option.IsCorrect).Select(option => option.Text).FirstOrDefault(),
                 Options = item.Question.QuestionOptions.OrderBy(option => option.SortOrder).ThenBy(option => option.Id)
                     .Select(option => new KidCheckpointOption(option.Id, option.Text)).ToList()
             }).ToListAsync(cancellationToken);
         return rows.GroupBy(row => row.LessonContentId).ToDictionary(group => group.Key,
-            group => group.Select(row => (row.AtSec, new KidCheckpoint(row.QuestionId, row.Text, row.Options, row.Explanation, row.KidExplanation, row.Right))).ToList());
+            group => group.Select(row => (row.AtSec,
+                new KidCheckpoint(row.Id, row.QuestionId, row.Text, row.Options, row.Explanation, row.KidExplanation, row.Right, row.AtSec))).ToList());
     }
+
+    // The child's answers to the given checkpoints, by checkpoint id.
+    public static async Task<Dictionary<int, KidCheckpointAnswer>> AnswersAsync(SafeLearnDbContext db, int childId, IReadOnlyCollection<int> checkpointIds,
+        CancellationToken cancellationToken)
+    {
+        if (checkpointIds.Count == 0) return [];
+        var rows = await db.CheckpointAnswers.AsNoTracking().Where(item => item.ChildProfileId == childId && checkpointIds.Contains(item.VideoCheckpointId))
+            .Select(item => new
+            {
+                item.VideoCheckpointId, item.SelectedOptionId, item.IsCorrect, item.Skipped, item.Tries,
+                Text = db.QuestionOptions.Where(option => option.Id == item.SelectedOptionId).Select(option => option.Text).FirstOrDefault()
+            }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.VideoCheckpointId, row => new KidCheckpointAnswer(row.SelectedOptionId, row.Text, row.IsCorrect, row.Skipped, row.Tries));
+    }
+
+    // Records one answer of the child (the caller saves). A question already done stays as it was, so a second tab or a
+    // replayed form cannot turn a right answer into a wrong one.
+    public static async Task RecordAsync(SafeLearnDbContext db, int childId, KidCheckpoint question, int optionId, bool correct, bool skipped,
+        CancellationToken cancellationToken)
+    {
+        var row = await db.CheckpointAnswers.FirstOrDefaultAsync(item => item.ChildProfileId == childId && item.VideoCheckpointId == question.CheckpointId, cancellationToken);
+        if (row is null)
+        {
+            row = new CheckpointAnswer { ChildProfileId = childId, VideoCheckpointId = question.CheckpointId, QuestionId = question.QuestionId };
+            db.CheckpointAnswers.Add(row);
+        }
+        else if (row.Done) return;
+        // Skipping repeats the wrong answer already counted, so it is not another try.
+        if (!skipped) row.Tries++;
+        row.SelectedOptionId = optionId;
+        row.IsCorrect = correct;
+        row.Skipped = skipped;
+        row.AnsweredAt = DateTime.UtcNow;
+    }
+
+    // A lesson the child has finished, opened again: each video plays whole, with no stops, and carries the questions
+    // that were in it so the page can show what the child answered.
+    public static LibraryContent Whole(LibraryContent video, IReadOnlyList<(int AtSec, KidCheckpoint Question)> checkpoints) =>
+        checkpoints.Count == 0 ? video : video with { Recap = checkpoints.Select(item => item.Question).ToList() };
 
     // Video 0 → first moment, question, first moment → second moment, question, ..., last moment → end.
     // A last stretch shorter than a few seconds is dropped so the child does not get an almost empty part.

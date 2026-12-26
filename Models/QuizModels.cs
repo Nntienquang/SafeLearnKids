@@ -184,8 +184,11 @@ public record SuggestionResult(IReadOnlyList<SuggestedQuestion> Questions, strin
 // ---------- children ----------
 
 public record KidQuizCard(int Id, string Title, int LessonId, string LessonTitle, string SubjectCode, string Subject, string? ColorKey, int Questions,
-    int? TimeLimitSec, DateOnly? DueDate, decimal? BestScore, bool Assigned)
+    int? TimeLimitSec, DateOnly? DueDate, decimal? BestScore, bool Assigned, long? LastAttemptId = null)
 {
+    // Done and not given again: the card opens the last result instead of starting a new attempt.
+    public bool Finished => LastAttemptId is not null && !Assigned;
+
     public string[] Gradient => SubjectCatalog.Look(SubjectCode, Subject, ColorKey, null, true).C;
 }
 

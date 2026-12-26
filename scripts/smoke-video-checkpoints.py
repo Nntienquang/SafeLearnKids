@@ -51,6 +51,7 @@ def checks(url, directory):
         for client, email in ((author, AUTHOR), (other, OTHER), (admin, ADMIN)):
             check(client.post_form("/login", {"Email": email, "Password": PASSWORD})[0] == 302, f"{email.split('-')[3]} signs in")
         author_kid = add_child(author, "Be Xem Video")
+        second_kid = add_child(author, "Be Xem Lai")
         author, other = smoke.Devices(author), smoke.Devices(other)
 
         # ---------- the parent places questions in a family lesson video ----------
@@ -123,6 +124,34 @@ def checks(url, directory):
         form(author, lesson_page, f"/kids-lesson/{lesson}/next")
         check(progress() == "100", "watching the last stretch finishes all 5 parts")
 
+        # ---------- answers are kept, and a question done once is never asked again ----------
+        answer_row = lambda kid, q: sql("SELECT CAST(Tries AS nvarchar) + N'|' + CAST(IsCorrect AS nvarchar) + N'|' + CAST(Skipped AS nvarchar) "
+                                        f"FROM dbo.CheckpointAnswers WHERE ChildProfileId={kid} AND QuestionId={q};")
+        check(answer_row(author_kid, q1) == "2|1|0" and answer_row(author_kid, q2) == "1|0|1",
+              "VC-31 each answer is stored: question 1 right on the 2nd try, question 2 skipped after 1 wrong try")
+        form(author, lesson_page, f"/kids-lesson/{lesson}/complete")
+        body = author.request(lesson_page)[2]
+        check(sql(f"SELECT Status FROM dbo.LessonActivities WHERE LessonId={lesson} AND ChildProfileId={author_kid};") == "Completed"
+              and 'data-end=""' in body and "start=90" not in body and f"/kids-lesson/{lesson}/answer" not in body,
+              "VC-32 a finished lesson opened again plays the video whole, with no question to answer")
+        check("Con đã làm 2 câu hỏi trong video này" in body and "Cau mot" in body and "Cau hai" in body and "con đã bỏ qua câu này" in body,
+              "VC-33 the video shows a recap of its questions with the child's answers")
+        form(author, lesson_page, f"/kids-lesson/{lesson}/answer", [("option", wrong1)])
+        check(answer_row(author_kid, q1) == "2|1|0", "VC-34 posting an answer again to a finished lesson changes nothing")
+
+        # VC-35: the parts move (a question taken out after the child passed question 1): question 1 is not asked again.
+        form(author, "/kids-picker", f"/kids-picker/{second_kid}")
+        second = lambda: sql(f"SELECT ProgressPercent FROM dbo.LessonActivities WHERE LessonId={lesson} AND ChildProfileId={second_kid};")
+        form(author, lesson_page, f"/kids-lesson/{lesson}/next")
+        form(author, lesson_page, f"/kids-lesson/{lesson}/answer", [("option", right1)])
+        check(second() == "40" and answer_row(second_kid, q1) == "1|1|0", "the second child answers question 1 right on the first try")
+        moved = sql(f"SELECT Id FROM dbo.VideoCheckpoints WHERE LessonContentId={content} AND QuestionId={q2};")
+        sql(f"DELETE FROM dbo.VideoCheckpoints WHERE Id={moved};")
+        body = author.request(lesson_page)[2]
+        check(second() == "67" and f"/kids-lesson/{lesson}/answer" not in body and "start=90" in body,
+              "VC-35 with 3 parts now, the old progress points at question 1 again, but it is skipped because it was answered")
+        sql(f"INSERT dbo.VideoCheckpoints(LessonContentId, AtSec, QuestionId) VALUES ({content}, 180, {q2});")
+
         # ---------- removing ----------
         checkpoint = sql(f"SELECT Id FROM dbo.VideoCheckpoints WHERE LessonContentId={content} AND QuestionId={q1};")
         form(author, page, f"{page}/{checkpoint}/delete")
@@ -173,6 +202,7 @@ def main():
         lessons = f"SELECT Id FROM dbo.Lessons WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}')"
         quizzes = f"SELECT Id FROM dbo.Quizzes WHERE LessonId IN ({lessons})"
         for statement in (
+                f"DELETE FROM dbo.CheckpointAnswers WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids}));",
                 f"DELETE FROM dbo.VideoCheckpoints WHERE LessonContentId IN (SELECT Id FROM dbo.LessonContents WHERE LessonId IN ({lessons}));",
                 f"DELETE FROM dbo.QuizAttemptAnswers WHERE QuizId IN ({quizzes});", f"DELETE FROM dbo.QuizAttempts WHERE QuizId IN ({quizzes});",
                 f"DELETE FROM dbo.Assignments WHERE QuizId IN ({quizzes}) OR LessonId IN ({lessons});", f"DELETE FROM dbo.QuizQuestions WHERE QuizId IN ({quizzes});",

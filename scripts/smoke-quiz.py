@@ -213,6 +213,10 @@ def checks(url, directory):
               and sql(f"SELECT CorrectCount FROM dbo.QuizAttempts WHERE Id={attempt};") == "1", "a second submit does not change the score")
         page = parent.request(f"/kids-result?id={attempt}")[2]
         check(EXPLAIN in page and "Con chọn" in page and "1/2" in page, "the child sees the score, the chosen answers and the explanations")
+        check("không cần làm lại nữa" in page and "Làm lại cho điểm cao hơn" in page, "a passed quiz says it need not be done again; retrying stays a choice")
+        lesson_body = parent.request(f"/kids-lesson?id={lesson}")[2]
+        check(f"/kids-result?id={attempt}" in lesson_body and "Đã làm" in lesson_body and f"/kids-quiz?id={quiz_id}" not in lesson_body,
+              "once done, the lesson page opens the quiz's result instead of starting it again")
 
         # Tampered answers and the clock
         parent.request(f"/kids-quiz?id={quiz_id}")
