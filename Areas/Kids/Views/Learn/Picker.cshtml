@@ -46,7 +46,7 @@
         var consented = Model.Consented.Contains(kid.Id);
         if (!consented)
         {
-            <div class="k-card" data-locked="@kid.Id" style="width:230px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;opacity:.6" aria-disabled="true">
+            <div class="k-card" data-locked="@kid.Id" style="width:230px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;opacity:.6" role="group" aria-disabled="true">
                 <span class="av" style="width:112px;height:112px;font-size:44px;background:linear-gradient(135deg,@c[0],@c[1])">@kid.Init</span>
                 <span class="kf" style="font-size:28px">@kid.Name</span>
                 <span class="k-note"><i class="ic ic-lock"></i> Ba mẹ cần đồng ý chính sách dữ liệu trước</span>

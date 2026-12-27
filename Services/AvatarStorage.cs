@@ -43,10 +43,18 @@ public sealed class AvatarStorage(IWebHostEnvironment environment, UserManager<A
         return true;
     }
 
+    // Best effort: the database change is already saved, so a file that is open or already gone is left alone instead
+    // of turning a finished action into an error page (BUG-029).
     public void Delete(string? url)
     {
-        if (url?.StartsWith(PublicPath, StringComparison.Ordinal) == true)
-            File.Delete(Path.Combine(Directory, Path.GetFileName(url)));
+        if (url?.StartsWith(PublicPath, StringComparison.Ordinal) != true || Path.GetFileName(url) is not { Length: > 0 } name) return;
+        try
+        {
+            File.Delete(Path.Combine(Directory, name));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private static async Task<(byte[] Bytes, string Extension)?> ReadImageAsync(IFormFile? file, CancellationToken cancellationToken)
@@ -56,7 +64,8 @@ public sealed class AvatarStorage(IWebHostEnvironment environment, UserManager<A
         await file.CopyToAsync(buffer, cancellationToken);
         var bytes = buffer.ToArray();
         // Trust the bytes only: the browser's file name and type are attacker-controlled.
-        return ImageExtension(bytes) is { } extension ? (bytes, extension) : null;
+        // Photos from phones carry EXIF (GPS position, device): removed before the file is stored (BUG-030).
+        return ImageExtension(bytes) is { } extension && ImageMetadata.Strip(bytes) is { } clean ? (clean, extension) : null;
     }
 
     private static string? ImageExtension(ReadOnlySpan<byte> bytes)

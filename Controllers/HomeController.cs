@@ -30,7 +30,8 @@ public class HomeController(IWebHostEnvironment environment) : Controller
     [Route("error/{code?}")]
     public IActionResult Error(int? code)
     {
-        Response.StatusCode = code ?? 500;
+        // Only real error codes are echoed; anything else (a hand-typed /error/200 or /error/9999) is a 500.
+        Response.StatusCode = code is >= 400 and <= 599 ? code.Value : 500;
         return View("NotFound");
     }
 }

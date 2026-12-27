@@ -18,3 +18,7 @@ TestResults/
 appsettings.Development.json
 appsettings.Local.json
 crawl-report.json
+# Not needed to build or run the app (BUG-089).
+docs/
+scripts/
+InputContext/

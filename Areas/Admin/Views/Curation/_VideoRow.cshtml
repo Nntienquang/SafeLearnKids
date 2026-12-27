@@ -15,7 +15,7 @@
     </a>
     <div class="grow" style="min-width:200px">
         <div class="b">@Model.Title</div>
-        <div class="muted" style="font-size:12.5px">@string.Join(", ", Model.Sources)@(Model.PublishedAt is { } at ? " · " + at.ToLocalTime().ToString("dd/MM/yyyy") : "")@(Model.PublishedLessons > 0 ? $" · dùng trong {Model.PublishedLessons} bài đã xuất bản" : "")</div>
+        <div class="muted" style="font-size:12.5px">@string.Join(", ", Model.Sources)@(Model.PublishedAt is { } at ? " · " + at.ToFamilyTime().ToString("dd/MM/yyyy") : "")@(Model.PublishedLessons > 0 ? $" · dùng trong {Model.PublishedLessons} bài đã xuất bản" : "")</div>
         @if (Model.ReviewNote is not null)
         {
             <div class="muted" style="font-size:12.5px;margin-top:4px">Ghi chú: @Model.ReviewNote</div>
@@ -26,14 +26,14 @@
         @if (Model.Status != VideoStatus.Approved)
         {
             <form asp-action="SetVideoStatus" asp-route-id="@Model.Id" method="post">
-                <input type="hidden" name="to" value="@VideoStatus.Approved" /><input type="hidden" name="back" value="@back" />
+                <input type="hidden" name="to" value="@VideoStatus.Approved" /><input type="hidden" name="back" value="@back" /><input type="hidden" name="from" value="@Model.Status" />
                 <button class="sl-btn sl-btn-sm sl-btn-p" type="submit">Duyệt</button>
             </form>
         }
         @if (Model.Status != VideoStatus.Blocked)
         {
             <form asp-action="SetVideoStatus" asp-route-id="@Model.Id" method="post" class="sl-row" style="gap:6px">
-                <input type="hidden" name="to" value="@VideoStatus.Blocked" /><input type="hidden" name="back" value="@back" />
+                <input type="hidden" name="to" value="@VideoStatus.Blocked" /><input type="hidden" name="back" value="@back" /><input type="hidden" name="from" value="@Model.Status" />
                 <input class="inp inp-sm" name="note" maxlength="500" required placeholder="Lý do chặn" aria-label="Lý do chặn video @Model.Title" style="width:150px" />
                 <button class="sl-btn sl-btn-sm sl-btn-d" type="submit">Chặn</button>
             </form>

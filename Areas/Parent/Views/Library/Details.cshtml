@@ -109,7 +109,7 @@
                         }
                     </fieldset>
                     <label class="lab" for="due-date">Hạn hoàn thành (không bắt buộc)</label>
-                    <input class="inp" id="due-date" name="dueDate" type="date" min="@DateTime.Now.ToString("yyyy-MM-dd")" />
+                    <input class="inp" id="due-date" name="dueDate" type="date" min="@FamilyClock.Now.ToString("yyyy-MM-dd")" />
                     <label class="lab" for="assign-note">Lời nhắn cho bé (không bắt buộc)</label>
                     <input class="inp" id="assign-note" name="note" maxlength="300" placeholder="Ví dụ: Con học xong trước thứ Bảy nhé" />
                     <button class="sl-btn sl-btn-p" type="submit"><i class="ic ic-send"></i>Giao bài</button>
@@ -128,7 +128,7 @@
                 <div class="sl-row" style="gap:10px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap">
                     <div class="grow" style="min-width:150px">
                         <div class="b">@row.ChildName · @row.QuizTitle</div>
-                        <div class="muted" style="font-size:12.5px">@(row.DueDate is { } due ? "Hạn nộp " + due.ToString("dd/MM/yyyy") : "Không đặt hạn")@(row.Status is not AssignmentStatus.Completed && row.DueDate is { } over && over < DateOnly.FromDateTime(DateTime.Now) ? " · Quá hạn" : "")@(row.Note is null ? "" : " · " + row.Note)</div>
+                        <div class="muted" style="font-size:12.5px">@(row.DueDate is { } due ? "Hạn nộp " + due.ToString("dd/MM/yyyy") : "Không đặt hạn")@(row.Status is not AssignmentStatus.Completed && row.DueDate is { } over && over < DateOnly.FromDateTime(FamilyClock.Now) ? " · Quá hạn" : "")@(row.Note is null ? "" : " · " + row.Note)</div>
                     </div>
                     @if (row.Score is { } score)
                     {
@@ -169,7 +169,7 @@
                         }
                     </fieldset>
                     <label class="lab" for="quiz-due">Hạn nộp</label>
-                    <input class="inp" id="quiz-due" name="dueDate" type="date" required min="@DateTime.Now.ToString("yyyy-MM-dd")" value="@DateTime.Now.AddDays(3).ToString("yyyy-MM-dd")" />
+                    <input class="inp" id="quiz-due" name="dueDate" type="date" required min="@FamilyClock.Now.ToString("yyyy-MM-dd")" value="@FamilyClock.Now.AddDays(3).ToString("yyyy-MM-dd")" />
                     <label class="lab" for="quiz-note">Lời nhắn cho bé (không bắt buộc)</label>
                     <input class="inp" id="quiz-note" name="note" maxlength="300" />
                     <button class="sl-btn sl-btn-p" type="submit"><i class="ic ic-send"></i>Giao bài tập</button>

@@ -39,6 +39,7 @@ public class TimeLimitsController(KidContext kids, IServiceProvider services) : 
     }
 
     [HttpPost("time/{childId:int}")]
+    [EnableRateLimiting("account")]
     public async Task<IActionResult> Save(int childId, TimeLimitForm form, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
@@ -109,7 +110,8 @@ public class TimeLimitsController(KidContext kids, IServiceProvider services) : 
         request.DecidedAt = DateTime.UtcNow;
         try
         {
-            if (!string.IsNullOrEmpty(rowVersion)) db.Entry(request).Property(item => item.RowVersion).OriginalValue = Convert.FromBase64String(rowVersion);
+            // The form always sends the version it showed; none at all counts as stale, so the check cannot be skipped.
+            db.Entry(request).Property(item => item.RowVersion).OriginalValue = Convert.FromBase64String(rowVersion ?? "");
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException or FormatException)

@@ -17,12 +17,16 @@ public enum KeyCheck { Valid, Invalid, Unknown }
 //      and given back when the AI fails;
 //   3. otherwise nothing: the feature falls back to its offline helper.
 // Packs are bought through a simulated checkout (no real payment) so the flow can be shown and tested.
-public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtectionProvider protection, IHttpClientFactory http, ILogger<ParentAiService> logger)
+public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtectionProvider protection, IHttpClientFactory http, ILogger<ParentAiService> logger,
+    IHostEnvironment environment)
 {
     public const string VerifyClient = "ai-key-check";
     private readonly IDataProtector protector = protection.CreateProtector("SafeLearnKids.ParentAiKey.v1");
 
     public bool SellingOpen => options.Value.Configured;
+
+    // Packs can be bought only through the simulated checkout, which must be switched on (Ai:SimulatedCheckout).
+    public bool CheckoutOpen => SellingOpen && (options.Value.SimulatedCheckout ?? environment.IsDevelopment());
 
     // The parent's row, created with the free credits on first use.
     public static async Task<ParentAiAccount> AccountAsync(SafeLearnDbContext db, string parentId, CancellationToken cancellationToken)
@@ -55,7 +59,7 @@ public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtection
         {
             KeyHint = account.KeyHint, KeyProvider = account.KeyProvider, KeySavedAt = account.KeySavedAt,
             KeyUnreadable = account.EncryptedKey is not null && Decrypt(account.EncryptedKey) is null,
-            Credits = account.Credits, SellingOpen = SellingOpen,
+            Credits = account.Credits, SellingOpen = CheckoutOpen,
             OrderPages = orderPages,
             UsagePages = usagePages,
             Orders = await db.AiCreditOrders.AsNoTracking().Where(item => item.ParentId == parentId).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Page(orderPages)
@@ -80,8 +84,9 @@ public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtection
             case KeyCheck.Invalid:
                 return "Nhà cung cấp AI từ chối key này (sai key, đã bị thu hồi hoặc chưa bật API). Key chưa được lưu.";
             case KeyCheck.Unknown:
-                logger.LogWarning("A parent's AI key could not be checked now; it is saved and will be tried on first use.");
-                break;
+                // Saving a key nobody could check would turn a typo into failed requests later (BUG-018).
+                logger.LogWarning("A parent's AI key could not be checked now; it was not saved.");
+                return "Chưa kiểm tra được key vì nhà cung cấp AI đang bận hoặc mất kết nối. Key chưa được lưu, bạn thử lại sau ít phút nhé.";
         }
         var account = await AccountAsync(db, parentId, cancellationToken);
         var now = DateTime.UtcNow;
@@ -109,7 +114,7 @@ public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtection
     public async Task<KeyCheck> CheckAsync(string key, CancellationToken cancellationToken)
     {
         var anthropic = ProviderOf(key) == nameof(AiProvider.Anthropic);
-        var configured = options.Value.BaseUrl;
+        var configured = options.Value.BaseUrlFor(anthropic ? AiProvider.Anthropic : AiProvider.Gemini);
         var baseUrl = string.IsNullOrWhiteSpace(configured)
             ? anthropic ? "https://api.anthropic.com" : "https://generativelanguage.googleapis.com"
             : configured.TrimEnd('/');
@@ -151,8 +156,9 @@ public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtection
     public async Task<AiUse> ResolveAsync(SafeLearnDbContext db, string parentId, CancellationToken cancellationToken)
     {
         var account = await AccountAsync(db, parentId, cancellationToken);
-        if (account.EncryptedKey is not null && Decrypt(account.EncryptedKey) is { } key)
-            return new AiUse(options.Value.WithKey(key), AiSource.OwnKey);
+        if (account.EncryptedKey is not null)
+            // A key the parent chose but that cannot be read must not quietly turn into paid credits (BUG-020).
+            return Decrypt(account.EncryptedKey) is { } key ? new AiUse(options.Value.WithKey(key), AiSource.OwnKey) : new AiUse(null, AiSource.KeyUnreadable);
         if (!options.Value.Configured) return new AiUse(null, AiSource.Offline);
         // One atomic statement, so two requests at once cannot spend the same last credit.
         var taken = await db.ParentAiAccounts.Where(item => item.ParentId == parentId && item.Credits > 0)
@@ -160,9 +166,10 @@ public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtection
         return taken == 1 ? new AiUse(options.Value, AiSource.Credit) : new AiUse(null, AiSource.Offline);
     }
 
-    public static Task RefundAsync(SafeLearnDbContext db, string parentId, CancellationToken cancellationToken) =>
+    // Not cancellable on purpose: a refund must still happen when the request that took the credit was aborted (BUG-021).
+    public static Task RefundAsync(SafeLearnDbContext db, string parentId, CancellationToken cancellationToken = default) =>
         db.ParentAiAccounts.Where(item => item.ParentId == parentId)
-            .ExecuteUpdateAsync(set => set.SetProperty(item => item.Credits, item => item.Credits + 1), cancellationToken);
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.Credits, item => item.Credits + 1), CancellationToken.None);
 
     public static async Task LogAsync(SafeLearnDbContext db, string parentId, string feature, string source, string? model, bool succeeded, CancellationToken cancellationToken)
     {
@@ -176,9 +183,18 @@ public sealed class ParentAiService(IOptions<AiOptions> options, IDataProtection
 
     // ---------- credit packs (simulated checkout) ----------
 
+    public const int MaxPendingOrders = 3;
+
     public static async Task<AiCreditOrder?> OrderAsync(SafeLearnDbContext db, string parentId, string? planCode, CancellationToken cancellationToken)
     {
         if (AiPlans.Find(planCode) is not { } plan) return null;
+        // An unpaid order of the same pack is reused, so repeated clicks do not pile up orders; older unpaid ones beyond a
+        // few are cancelled (BUG-038).
+        using var gate = await KeyedGate.EnterAsync($"ai-order:{parentId}", cancellationToken);
+        var open = await db.AiCreditOrders.Where(item => item.ParentId == parentId && item.Status == AiOrderStatus.Pending)
+            .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).ToListAsync(cancellationToken);
+        if (open.FirstOrDefault(item => item.PlanCode == plan.Code) is { } same) return same;
+        foreach (var stale in open.Skip(MaxPendingOrders - 1)) stale.Status = AiOrderStatus.Cancelled;
         var order = new AiCreditOrder
         {
             ParentId = parentId, PlanCode = plan.Code, Credits = plan.Credits, AmountVnd = plan.AmountVnd,

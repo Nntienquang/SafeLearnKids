@@ -26,7 +26,7 @@
             @foreach (var row in Model.Rows)
             {
                 <tr style="@(row.Status == LessonStatus.Archived ? "opacity:.6" : "")">
-                    <td><a class="b" asp-action="Edit" asp-route-id="@row.Id">@row.Title</a><div class="muted" style="font-size:12px">@row.Subject · sửa @row.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</div></td>
+                    <td><a class="b" asp-action="Edit" asp-route-id="@row.Id">@row.Title</a><div class="muted" style="font-size:12px">@row.Subject · sửa @row.UpdatedAt.ToFamilyTime().ToString("dd/MM HH:mm")</div></td>
                     <td>Lớp @row.Grade</td>
                     <td>@row.Contents</td>
                     <td>@row.Questions</td>

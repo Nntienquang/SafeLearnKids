@@ -27,8 +27,14 @@ public class PinController(UserManager<ApplicationUser> users, ParentSettings se
     {
         if (services.GetService<SafeLearnDbContext>() is null) return View("SqlOnly");
         if (await users.GetUserAsync(User) is not { } user) return Challenge();
-        if (ModelState.IsValid && !await users.CheckPasswordAsync(user, form.Password))
-            ModelState.AddModelError(nameof(form.Password), "Mật khẩu chưa đúng.");
+        if (ModelState.IsValid)
+        {
+            switch (await PasswordGuard.CheckAsync(users, user, form.Password))
+            {
+                case PasswordGuard.Outcome.Wrong: ModelState.AddModelError(nameof(form.Password), "Mật khẩu chưa đúng."); break;
+                case PasswordGuard.Outcome.LockedOut: ModelState.AddModelError(nameof(form.Password), PasswordGuard.LockedMessage); break;
+            }
+        }
         if (ModelState.IsValid && !await settings.SetPinAsync(user, form.Pin, cancellationToken))
             ModelState.AddModelError("", "Chưa lưu được PIN. Vui lòng thử lại.");
         if (!ModelState.IsValid)

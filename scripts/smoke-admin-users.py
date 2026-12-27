@@ -4,6 +4,7 @@ Uses the existing smoke harness, disposable UUID accounts and private email pick
 The bootstrap check runs InMemory. Build first. Removes only its generated data.
 """
 
+import html
 import importlib.util
 import json
 from pathlib import Path
@@ -179,7 +180,7 @@ def children_checks(admin, url, directory, parent_id, other_id):
     check(child_post(parent, f"{path}/delete")[0] == 204 and child_id(parent_id, "Ban moi") == ""
           and sql(f"SELECT COUNT(*) FROM dbo.ChildSubjects WHERE ChildProfileId={created};") == "0", "Parent deletes a child and its subjects")
     check("Ban moi" not in admin.request(page)[2], "Admin no longer sees the deleted child")
-    sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId=N'{parent_id}';")
+    sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId=N'{parent_id}'); DELETE FROM dbo.ChildProfiles WHERE ParentId=N'{parent_id}';")
 
 
 def crud_checks(admin, url, directory, admin_id):
@@ -200,11 +201,14 @@ def crud_checks(admin, url, directory, admin_id):
     link = smoke.mail_link(directory, INVITED, "/confirm-email")
     invited = smoke.Client(url)
     check(invited.post_form("/login", {"Email": INVITED, "Password": PASSWORD})[0] == 200, "invited account cannot sign in before accepting")
-    status, headers, _ = smoke.confirm(invited, link)
-    location = headers.get("Location", "")
-    check(status == 302 and location.startswith("/reset-password"), "accepting the invitation leads to choosing a password")
-    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))
-    status, _, _ = invited.post_form(location, {"Email": query["email"], "Token": query["token"], "Password": PASSWORD, "ConfirmPassword": PASSWORD})
+    status, headers, body = smoke.confirm(invited, link)
+    check(status == 200 and 'action="/reset-password"' in body and "token=" not in headers.get("Location", ""),
+          "accepting the invitation shows the password form, with no token in a URL (BUG-033)")
+    def hidden(name):
+        found = re.search(rf'<input[^>]*name="{name}"[^>]*>', body).group(0)
+        return html.unescape(re.search(r'value="([^"]*)"', found).group(1))
+    status, _, _ = invited.request("/reset-password", {"Email": hidden("Email"), "Token": hidden("Token"), "Password": PASSWORD, "ConfirmPassword": PASSWORD,
+                                                        "__RequestVerificationToken": smoke.token_from(body)})
     check(status == 302, "invited user sets a password")
     check(invited.post_form("/login", {"Email": INVITED, "Password": PASSWORD})[1].get("Location") == "/parent-home", "invited user signs in with that password")
 
@@ -224,7 +228,12 @@ def crud_checks(admin, url, directory, admin_id):
     check(upload(admin, edit, edit, "a.png", PNG, values=profile(invited_id)) == 302 and avatar_of(invited_id).endswith(".png"), "Admin uploads an avatar")
     png_url = avatar_of(invited_id)
     check(avatar_file(png_url).read_bytes() == PNG, "avatar bytes are stored")
-    check(anonymous.opener.open(url + png_url, timeout=10).headers.get_content_type() == "image/png", "avatar is served as an image")
+    check(admin.opener.open(url + png_url, timeout=10).headers.get_content_type() == "image/png", "avatar is served as an image to a signed-in user")
+    try:
+        anonymous_status = anonymous.opener.open(url + png_url, timeout=10).status
+    except urllib.error.HTTPError as error:
+        anonymous_status = error.code
+    check(anonymous_status == 404, "an anonymous visitor cannot fetch the avatar")
     check(png_url in session.request("/settings")[2], "avatar reaches the live session")
     check(upload(admin, edit, edit, "a.png", b"<script>alert(1)</script>", values=profile(invited_id)) == 200 and avatar_of(invited_id) == png_url, "script disguised as PNG is refused")
     check(upload(admin, edit, edit, "a.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml", values=profile(invited_id)) == 200 and avatar_of(invited_id) == png_url, "SVG is refused")
@@ -252,20 +261,25 @@ def crud_checks(admin, url, directory, admin_id):
     check(post(admin, self_page, f"{self_page}/delete")[0] == 302 and user_id(ADMIN) == admin_id, "Admin cannot delete themselves")
     sql(f"INSERT dbo.ChildProfiles(ParentId, DisplayName, GradeLevelId) SELECT TOP 1 N'{invited_id}', N'Smoke', Id FROM dbo.GradeLevels;")
     check(post(admin, page, delete)[0] == 302 and user_id(MOVED) == invited_id, "account with a child profile is not deleted")
-    sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId=N'{invited_id}';")
+    sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId=N'{invited_id}'); DELETE FROM dbo.ChildProfiles WHERE ParentId=N'{invited_id}';")
     sql(f"INSERT dbo.ContentSources(Name, ExternalId, Url, SuggestedById) VALUES (N'Smoke', N'{RUN[:32]}', N'https://example.invalid', N'{invited_id}');")
     check(post(admin, page, delete)[0] == 302 and user_id(MOVED) == invited_id
           and "không xóa được" in admin.request(page)[2], "account referenced by shared records is not deleted")
     sql(f"DELETE FROM dbo.ContentSources WHERE ExternalId=N'{RUN[:32]}';")
     check(upload(moved, "/settings", "/settings/avatar", "e.png", PNG) == 302, "avatar is set before deletion")
     png_url = avatar_of(invited_id)
+    history = sql(f"SELECT STRING_AGG(CAST(Id AS nvarchar(20)), N',') FROM dbo.LoginHistories WHERE UserId=N'{invited_id}';")
     check(post(admin, page, delete)[0] == 302 and user_id(MOVED) == "", "Admin deletes an account")
     check(not avatar_file(png_url).exists(), "deletion removes the avatar file")
     check(moved.request("/settings")[0] == 302, "deletion ends existing sessions")
     check(admin.request(page)[0] == 404, "deleted account returns 404")
     # The attempt on the old address after the change never belonged to this account.
     check(sql(f"SELECT COUNT(*) FROM dbo.LoginHistories WHERE UserNameTried=N'{MOVED}';") == "0"
-          and sql(f"SELECT COUNT(*) FROM dbo.LoginHistories WHERE UserNameTried=N'{INVITED}';") == "1", "deletion removes the account's login history")
+          and sql(f"SELECT COUNT(*) FROM dbo.LoginHistories WHERE UserNameTried=N'{INVITED}';") == "1", "deletion removes the email from the account's login history")
+    if history:
+        check(sql(f"SELECT COUNT(*) FROM dbo.LoginHistories WHERE Id IN ({history}) AND UserNameTried=N'(tài khoản đã xóa)';") == str(len(history.split(","))),
+              "the sign-in rows themselves are kept for security review (BUG-047)")
+        sql(f"DELETE FROM dbo.LoginHistories WHERE Id IN ({history});")
     check(audit_count(invited_id, "DeleteUser") == "1", "deletion is audited")
     return invited_id
 
@@ -383,7 +397,7 @@ def main():
         ids = f"SELECT Id FROM dbo.Users WHERE Email IN ({emails})"
         for url in sql(f"SELECT AvatarUrl FROM dbo.Users WHERE Email IN ({emails}) AND AvatarUrl IS NOT NULL;").split():
             avatar_file(url).unlink(missing_ok=True)
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.ContentSources WHERE SuggestedById IN ({ids});")
         sql(f"DELETE FROM dbo.AuditLogs WHERE EntityId IN ({ids}) OR ActorId IN ({ids});")
         for item in generated:

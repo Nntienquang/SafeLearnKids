@@ -6,7 +6,7 @@
 <div style="display:flex;flex-direction:column;gap:4px;font-weight:600;line-height:1.6">
     @if (question.AtSec > 0)
     {
-        <span class="k-note" style="margin:0">Câu hỏi ở phút @SafeLearnKids.Web.Services.VideoCheckpointService.Format(question.AtSec)</span>
+        <span class="k-note" style="margin:0">Câu hỏi ở mốc @SafeLearnKids.Web.Services.VideoCheckpointService.Format(question.AtSec)</span>
     }
     @if (showText)
     {
@@ -19,11 +19,11 @@
     }
     else if (answer.IsCorrect)
     {
-        <span style="color:var(--green-text)"><i class="ic ic-check"></i> Con chọn: <b>@answer.SelectedText</b>, đúng rồi@(answer.Tries > 1 ? $" (sau {answer.Tries} lần thử)" : "")!</span>
+        <span style="color:var(--green-text)"><i class="ic ic-check"></i> @(string.IsNullOrWhiteSpace(answer.SelectedText) ? "Con đã trả lời" : "Con chọn: ")@if (!string.IsNullOrWhiteSpace(answer.SelectedText)) {<b>@answer.SelectedText</b>}, đúng rồi@(answer.Tries > 1 ? $" (sau {answer.Tries} lần thử)" : "")!</span>
     }
     else
     {
-        <span style="color:var(--rose-text)">Con chọn: <b>@answer.SelectedText</b>@(answer.Skipped ? ", con đã bỏ qua câu này" : "")</span>
+        <span style="color:var(--rose-text)">@if (string.IsNullOrWhiteSpace(answer.SelectedText)) {<text>Con chưa chọn đáp án</text>} else {<text>Con chọn: </text><b>@answer.SelectedText</b>}@(answer.Skipped ? ", con đã bỏ qua câu này" : "")</span>
         @if (question.RightAnswer is not null)
         {
             <span>Đáp án đúng: <b>@question.RightAnswer</b></span>

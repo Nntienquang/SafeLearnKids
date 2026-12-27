@@ -102,6 +102,7 @@ public class PrivacyController(KidContext kids, AccountActivityLog activity, ISe
             TempData["Error"] = $"Nhập đúng tên \"{name}\" để xác nhận yêu cầu xóa.";
             return RedirectToAction(nameof(Index));
         }
+        using var gate = await KeyedGate.EnterAsync($"family:{ParentId}", cancellationToken);
         if (await db.DataRequests.AnyAsync(item => item.ChildProfileId == child && item.RequestType == "Delete"
                 && (item.Status == DataRequestStatus.Pending || item.Status == DataRequestStatus.Processing), cancellationToken))
         {
@@ -125,14 +126,14 @@ public class PrivacyController(KidContext kids, AccountActivityLog activity, ISe
         if (Db is not { } db) return View("SqlOnly");
         var request = await db.DataRequests.FirstOrDefaultAsync(item => item.Id == id && item.ParentId == ParentId, cancellationToken);
         if (request is null) return NotFound();
-        if (request.Status == DataRequestStatus.Pending)
-        {
-            request.Status = DataRequestStatus.Rejected;
-            request.DecisionNote = "Phụ huynh đã hủy yêu cầu.";
-            request.CompletedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(cancellationToken);
-            TempData["Info"] = "Đã hủy yêu cầu xóa.";
-        }
+        // Only a request no admin has taken up is cancelled, in one statement (BUG-045).
+        var cancelled = request.Status == DataRequestStatus.Pending
+            ? await db.DataRequests.Where(item => item.Id == id && item.ParentId == ParentId && item.Status == DataRequestStatus.Pending && item.ProcessedById == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, DataRequestStatus.Rejected)
+                    .SetProperty(item => item.DecisionNote, "Phụ huynh đã hủy yêu cầu.")
+                    .SetProperty(item => item.CompletedAt, DateTime.UtcNow), cancellationToken)
+            : 0;
+        if (cancelled == 1) TempData["Info"] = "Đã hủy yêu cầu xóa.";
         else TempData["Error"] = "Yêu cầu này đã được xử lý, không hủy được nữa.";
         return RedirectToAction(nameof(Index));
     }

@@ -36,6 +36,12 @@ VIDEO = f"t{RUN[:10]}"
 TODAY = datetime.now().isoweekday() - 1
 
 
+def row_version(table, row):
+    """The RowVersion the page would post, read from SQL as base64."""
+    value = sql(f"SELECT CONVERT(varchar(32), CAST(RowVersion AS varbinary(8)), 2) FROM dbo.{table} WHERE Id={row};")
+    return __import__("base64").b64encode(bytes.fromhex(value)).decode() if value else ""
+
+
 def free_url():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -67,7 +73,14 @@ def limits(daily, today=None, start="", end="", rest=""):
     return [("Form.DailyMinutes", str(daily)), ("Form.StudyStart", start), ("Form.StudyEnd", end), ("Form.BreakEveryMinutes", rest)] + days
 
 
+def elapse(seconds):
+    """The server counts no more study time than really passed since the last report: move this family's open sessions back."""
+    sql("UPDATE s SET StartedAt=DATEADD(second, -%d, s.StartedAt), LastHeartbeatAt=DATEADD(second, -%d, s.LastHeartbeatAt) FROM dbo.LearningSessions s JOIN dbo.ChildProfiles c ON c.Id=s.ChildProfileId "
+        f"JOIN dbo.Users u ON u.Id=c.ParentId WHERE u.Email=N'{PARENT}' AND s.EndedAt IS NULL;" % (seconds + 1, seconds + 1))
+
+
 def beat(client, lesson):
+    elapse(60)
     status, _, body = form(client, f"/kids-lesson?id={lesson}", f"/kids-lesson/{lesson}/heartbeat", [("seconds", "60")])
     return json.loads(body) if status == 200 else {"status": status}
 
@@ -149,7 +162,7 @@ def checks(url, directory):
         body = parent.request(time_page, raw=True)[2]
         # The page is read raw, so the base64 row version still carries HTML entities such as &#x2B; for '+'.
         stale = unescape(re.search(rf'/time/requests/{request}"[^>]*>\s*<input type="hidden" name="decision" value="approve" /><input type="hidden" name="rowVersion" value="([^"]+)"', body).group(1))
-        check(form(other, "/time", f"/time/requests/{request}", [("decision", "approve"), ("minutes", "15")])[0] == 404, "another family cannot answer the request")
+        check(form(other, "/time", f"/time/requests/{request}", [("decision", "approve"), ("minutes", "15"), ("rowVersion", row_version("TimeExtensionRequests", request))])[0] == 404, "another family cannot answer the request")
         form(parent, time_page, f"/time/requests/{request}", [("decision", "approve"), ("minutes", "20"), ("rowVersion", stale)])
         check(sql(f"SELECT Status FROM dbo.TimeExtensionRequests WHERE Id={request};") == "Pending", "a parent cannot grant more than was asked")
         form(parent, time_page, f"/time/requests/{request}", [("decision", "approve"), ("minutes", "10"), ("rowVersion", stale)])
@@ -162,11 +175,11 @@ def checks(url, directory):
         check("/kids-time-up" in location(parent, "/kids-home"), "the extra minutes run out too")
         form(parent, time_page, "/kids-time-up/request", [("minutes", "5")])
         second = sql(f"SELECT TOP 1 Id FROM dbo.TimeExtensionRequests WHERE ChildProfileId={kid} ORDER BY Id DESC;")
-        form(parent, time_page, f"/time/requests/{second}", [("decision", "deny")])
+        form(parent, time_page, f"/time/requests/{second}", [("decision", "deny"), ("rowVersion", row_version("TimeExtensionRequests", second))])
         check(sql(f"SELECT Status FROM dbo.TimeExtensionRequests WHERE Id={second};") == "Denied" and "chưa đồng ý" in parent.request("/kids-time-up")[2], "a denied request is shown to the child")
         form(parent, time_page, "/kids-time-up/request", [("minutes", "5")])
         third = sql(f"SELECT TOP 1 Id FROM dbo.TimeExtensionRequests WHERE ChildProfileId={kid} ORDER BY Id DESC;")
-        form(parent, time_page, f"/time/requests/{third}", [("decision", "deny")])
+        form(parent, time_page, f"/time/requests/{third}", [("decision", "deny"), ("rowVersion", row_version("TimeExtensionRequests", third))])
         form(parent, time_page, "/kids-time-up/request", [("minutes", "5")])
         check(sql(f"SELECT COUNT(*) FROM dbo.TimeExtensionRequests WHERE ChildProfileId={kid};") == "3", "a child asks at most three times a day")
         sql(f"UPDATE dbo.TimeExtensionRequests SET Status=N'Pending', ForDate=DATEADD(day, -1, ForDate) WHERE Id={third};")
@@ -201,21 +214,21 @@ def checks(url, directory):
         child_report = sql(f"SELECT Id FROM dbo.ContentReports WHERE ChildProfileId={kid};")
         parent_report = sql(f"SELECT Id FROM dbo.ContentReports WHERE ReportedById=N'{parent_id}' AND LessonId={lesson};")
         video_report = sql(f"SELECT Id FROM dbo.ContentReports WHERE SourceVideoId={video};")
-        check(form(admin, "/admin-reports", f"/admin-reports/{child_report}", [("action", "keep")])[0] == 302
+        check(form(admin, "/admin-reports", f"/admin-reports/{child_report}", [("action", "keep"), ("rowVersion", row_version("ContentReports", child_report))])[0] == 302
               and sql(f"SELECT Status FROM dbo.ContentReports WHERE Id={child_report};") == "Open", "closing a report needs a written result")
-        form(admin, "/admin-reports", f"/admin-reports/{child_report}", [("action", "review")])
+        form(admin, "/admin-reports", f"/admin-reports/{child_report}", [("action", "review"), ("rowVersion", row_version("ContentReports", child_report))])
         check(sql(f"SELECT Status FROM dbo.ContentReports WHERE Id={child_report};") == "InReview", "an admin takes a report into review")
-        form(admin, "/admin-reports", f"/admin-reports/{child_report}", [("action", "keep"), ("resolution", "Da kiem tra, noi dung phu hop")])
+        form(admin, "/admin-reports", f"/admin-reports/{child_report}", [("action", "keep"), ("resolution", "Da kiem tra, noi dung phu hop"), ("rowVersion", row_version("ContentReports", child_report))])
         check(sql(f"SELECT Status FROM dbo.ContentReports WHERE Id={child_report} AND ResolvedAt IS NOT NULL;") == "Dismissed", "the admin keeps the content")
         check("Da kiem tra, noi dung phu hop" in parent.request(f"/history?child={kid}")[2]
               and sql(f"SELECT COUNT(*) FROM dbo.Notifications WHERE UserId=N'{parent_id}' AND NotificationType=N'ContentReport';") == "2", "the family sees the result")
-        form(admin, "/admin-reports", f"/admin-reports/{video_report}", [("action", "remove"), ("resolution", "Da chan video")])
+        form(admin, "/admin-reports", f"/admin-reports/{video_report}", [("action", "remove"), ("resolution", "Da chan video"), ("rowVersion", row_version("ContentReports", video_report))])
         check(sql(f"SELECT Status FROM dbo.SourceVideos WHERE Id={video};") == "Blocked" and sql(f"SELECT Status FROM dbo.ContentReports WHERE Id={video_report};") == "Resolved",
               "removing a reported video blocks it")
-        form(admin, "/admin-reports", f"/admin-reports/{parent_report}", [("action", "remove"), ("resolution", "Da go bai")])
+        form(admin, "/admin-reports", f"/admin-reports/{parent_report}", [("action", "remove"), ("resolution", "Da go bai"), ("rowVersion", row_version("ContentReports", parent_report))])
         check(sql(f"SELECT Status FROM dbo.Lessons WHERE Id={lesson};") == "Archived", "removing a reported lesson archives it")
         check(parent.request(f"/kids-lesson?id={lesson}")[0] == 404, "the removed lesson leaves child mode")
-        check(form(admin, "/admin-reports", f"/admin-reports/{parent_report}", [("action", "keep"), ("resolution", "lai")])[0] == 302
+        check(form(admin, "/admin-reports", f"/admin-reports/{parent_report}", [("action", "keep"), ("resolution", "lai"), ("rowVersion", row_version("ContentReports", parent_report))])[0] == 302
               and sql(f"SELECT Status FROM dbo.ContentReports WHERE Id={parent_report};") == "Resolved", "a handled report cannot be changed again")
         check(sql(f"SELECT COUNT(*) FROM dbo.AuditLogs WHERE ActorId=N'{admin_id}' AND EntityType=N'ContentReport';") == "4", "report handling is audited")
         check(form(parent, "/kids-picker", f"/kids-picker/{kid}")[0] == 302, "child mode still opens after the checks")
@@ -236,7 +249,7 @@ def main():
         sql(f"DELETE FROM dbo.SourceVideos WHERE VideoId=N'{VIDEO}';")
         sql(f"DELETE FROM dbo.TimeExtensionRequests WHERE DecidedById IN ({ids});")
         sql(f"DELETE FROM dbo.TimeLimitPolicies WHERE UpdatedById IN ({ids});")
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';")
         sql(f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});")
         sql(f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});")

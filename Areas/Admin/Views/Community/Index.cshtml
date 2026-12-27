@@ -36,7 +36,7 @@
                     <td>@row.Contents</td>
                     <td>@row.Questions</td>
                     <td>@row.Users</td>
-                    <td class="muted">@row.SharedAt?.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                    <td class="muted">@row.SharedAt?.ToFamilyTime().ToString("dd/MM HH:mm")</td>
                     <td><a class="sl-btn sl-btn-sm @(row.ShareStatus == LessonAccess.Pending ? "sl-btn-p" : "")" asp-action="Preview" asp-route-id="@row.Id">@(row.ShareStatus == LessonAccess.Pending ? "Xem và duyệt" : "Xem")</a></td>
                 </tr>
             }

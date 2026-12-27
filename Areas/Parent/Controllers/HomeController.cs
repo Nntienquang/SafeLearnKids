@@ -43,7 +43,7 @@ public class HomeController(KidContext kids, ParentSettings settings, IServicePr
         if ((await settings.FindAsync(parentId, cancellationToken))?.ParentPinHash is null)
             attention.Add(new HomeAttention("key", "t-a", "Chưa đặt mã PIN chế độ trẻ", "Khi rời chế độ trẻ, ba mẹ phải nhập mật khẩu tài khoản. Đặt PIN 4 số để mở khóa nhanh hơn.", "/pin", "Đặt PIN"));
         attention.AddRange(pending.Select(item => new HomeAttention("clock", "t-a", $"{chosen.Name} xin thêm {item.RequestedMinutes} phút", item.Reason ?? "Không ghi lời nhắn", $"/time?child={chosen.Id}", "Trả lời")));
-        attention.AddRange(weak.Select(item => new HomeAttention("alert", "t-r", "Bài tập chưa đạt: " + item.Title, $"Điểm cao nhất {item.Best:0.#}% (cần {item.PassPercent}%)", $"/quiz-result/{item.Last}", "Xem bài")));
+        attention.AddRange(weak.Select(item => new HomeAttention("alert", "t-r", "Bài tập chưa đạt: " + item.Title, $"Điểm cao nhất {item.Best:0.#}% (cần {item.PassPercent}%)", $"/quiz-result/{item.Last}", "Xem lần làm gần nhất")));
         attention.AddRange(notices.Select(item => new HomeAttention(NotificationKind.Icon(item.NotificationType), NotificationKind.Tone(item.NotificationType), item.Title, item.Body, item.LinkUrl ?? "/notifications", "Xem")));
         // US-08: a child's own PIN is optional and only matters with siblings, so it is the last and lowest reminder.
         if (choices.Count >= 2 && await db.ChildProfiles.AnyAsync(item => item.Id == chosen.Id && item.PinHash == null, cancellationToken))

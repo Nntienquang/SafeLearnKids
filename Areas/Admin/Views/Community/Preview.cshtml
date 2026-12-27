@@ -73,6 +73,7 @@
             @if (lesson.ShareStatus is LessonAccess.Pending or LessonAccess.Approved)
             {
                 <form asp-action="Decide" asp-route-id="@lesson.Id" method="post" class="sl-col" style="gap:8px;margin-top:12px">
+                    <input type="hidden" name="rowVersion" value="@Model.RowVersion" />
                     <label class="lab" for="note">Ghi chú gửi gia đình (bắt buộc khi từ chối hoặc gỡ)</label>
                     <textarea class="inp ta" id="note" name="note" rows="3" maxlength="500"></textarea>
                     <div class="sl-row" style="gap:8px;flex-wrap:wrap">

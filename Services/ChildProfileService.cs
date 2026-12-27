@@ -126,14 +126,26 @@ public sealed class ChildProfileService(IServiceProvider services)
     public async Task<ChildSaveResult> DeleteAsync(string parentId, int id, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return new(null, SaveFailed);
-        var children = await db.ChildProfiles.Where(child => child.ParentId == parentId && child.IsActive).ToListAsync(cancellationToken);
-        if (children.FirstOrDefault(child => child.Id == id) is not { } target) return new(null, null, NotFound: true);
-        if (children.Count < 2) return new(null, "Cần giữ ít nhất 1 hồ sơ.");
-        // SQL cascades the delete to the child's subjects and learning data; consents only point at the child, so remove them here.
-        db.UserConsents.RemoveRange(db.UserConsents.Where(item => item.ChildProfileId == id && item.UserId == parentId));
-        db.ChildProfiles.Remove(target);
-        await db.SaveChangesAsync(cancellationToken);
-        return new(null, null);
+        try
+        {
+            // Serializable, like CreateAsync: two deletes at once cannot both see "2 children" and remove the last one.
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var children = await db.ChildProfiles.Where(child => child.ParentId == parentId && child.IsActive).ToListAsync(cancellationToken);
+            if (children.FirstOrDefault(child => child.Id == id) is not { } target) return new(null, null, NotFound: true);
+            if (children.Count < 2) return new(null, "Cần giữ ít nhất 1 hồ sơ.");
+            // SQL cascades the delete to the child's subjects and learning data; consents only point at the child, so remove them here.
+            db.UserConsents.RemoveRange(db.UserConsents.Where(item => item.ChildProfileId == id && item.UserId == parentId));
+            db.ChildProfiles.Remove(target);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new(null, null);
+        }
+        catch (Exception exception) when (SqlError(exception) is 1205)
+        {
+            // The other delete won the race; this one is refused rather than leaving the family with no profile.
+            db.ChangeTracker.Clear();
+            return new(null, "Cần giữ ít nhất 1 hồ sơ.");
+        }
     }
 
     private static string? Validate(ChildProfileInput input)

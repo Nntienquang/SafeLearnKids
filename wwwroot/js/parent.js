@@ -24,7 +24,7 @@ if(P==='onboarding'){
   var nx=$('#ob-next');
   nx.addEventListener('click',function(e){e.preventDefault();
     if(!UI.field(n,n.value.trim().length<1?'Nhập tên hoặc biệt danh của bé.':n.value.trim().length>30?'Tên tối đa 30 ký tự.':''))return n.focus();
-    if(y.value&&!UI.field(y,!/^(19|20)\d\d$/.test(y.value)||+y.value>2026||+y.value<2005?'Năm sinh không hợp lệ.':''))return y.focus();
+    if(y.value&&!UI.field(y,!/^(19|20)\d\d$/.test(y.value)||+y.value>new Date().getFullYear()||+y.value<2005?'Năm sinh không hợp lệ.':''))return y.focus();
     var ok=$('#ob-consent'),okErr=$('#ob-consent-err');
     if(ok&&!ok.checked){okErr.textContent='Ba mẹ cần đồng ý chính sách dữ liệu trẻ em để tạo hồ sơ.';okErr.classList.remove('hidden');return ok.focus();}
     if(okErr)okErr.classList.add('hidden');
@@ -37,16 +37,17 @@ if(P==='onboarding'){
     if(!S.synced)return add('c'+Date.now(),nm.charAt(0).toUpperCase());
     busy=true;
     S.api('/children',{name:nm,cls:cls,birthYear:y.value?+y.value:null,subjects:subjects,consent:!!(ok&&ok.checked)}).then(function(r){add(r.id,r.init);}).catch(function(err){busy=false;UI.toast(err.message,'err');});});
-  if(!st.children.length){$$('a[href="/register"]').forEach(function(a){a.classList.add('hidden');});}
+  /* Back goes to the children list when adding another child; a brand-new account has nowhere to go back to (BUG-055). */
+  $$('a[href="/register"]').forEach(function(a){if(st.children.length)a.setAttribute('href','/profiles');else a.classList.add('hidden');});
 }
 
 /* home: rendered on the server (Areas/Parent/Views/Home/Index.cshtml) */
 
 /* ---------------- profiles ---------------- */
 if(P==='profiles'){
-  function card(x){var pct=Math.min(100,Math.round(x.used*100/(x.limit+x.extra)));
-    return '<div class="sl-card" data-id="'+x.id+'" style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:16px"><div class="sl-row" style="gap:14px"><span class="av av-l" style="background:linear-gradient(135deg,'+x.c[0]+','+x.c[1]+')">'+esc(x.init)+'</span><div class="grow"><div class="card-t" style="font-size:18px">'+esc(x.name)+'</div><div class="muted b" style="font-size:13px">Lớp '+x.cls+(x.birthYear?' · Sinh năm '+x.birthYear:'')+'</div></div></div><div><div class="sl-row" style="justify-content:space-between;font-size:13px;margin-bottom:6px"><span class="muted b">Hôm nay</span><span class="b">'+x.used+' / '+(x.limit+x.extra)+' phút</span></div><div class="bar bar-l"><i style="width:'+pct+'%"></i></div></div><div class="wrap" style="gap:8px">'+x.subjects.map(function(s){return '<span class="chip t-'+S.SUBJECTS[s].tone+'">'+S.SUBJECTS[s].name+'</span>';}).join('')+'</div><div class="sl-row" style="gap:8px;margin-top:auto"><button type="button" class="sl-btn sl-btn-sm grow" data-edit="'+x.id+'"><i class="ic ic-edit"></i>Sửa</button><a class="sl-btn sl-btn-sm grow" href="/time" data-pc="'+x.id+'"><i class="ic ic-clock"></i>Giờ học</a><a class="sl-btn sl-btn-sm sl-btn-p grow" href="/kids-picker">Vào học</a></div></div>';}
-  function chip(k,on){return '<button type="button" class="chip '+(on?'t-'+S.SUBJECTS[k].tone:'t-n')+'" data-sj="'+k+'" aria-pressed="'+on+'" style="border:0;cursor:pointer">'+(on?'<i class="ic ic-check"></i>':'')+S.SUBJECTS[k].name+'</button>';}
+  function card(x){var cap=x.limit+x.extra,pct=cap>0?Math.min(100,Math.round(x.used*100/cap)):100;
+    return '<div class="sl-card" data-id="'+x.id+'" style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:16px"><div class="sl-row" style="gap:14px"><span class="av av-l" style="background:linear-gradient(135deg,'+x.c[0]+','+x.c[1]+')">'+esc(x.init)+'</span><div class="grow"><div class="card-t" style="font-size:18px">'+esc(x.name)+'</div><div class="muted b" style="font-size:13px">Lớp '+x.cls+(x.birthYear?' · Sinh năm '+x.birthYear:'')+'</div></div></div><div><div class="sl-row" style="justify-content:space-between;font-size:13px;margin-bottom:6px"><span class="muted b">Hôm nay</span><span class="b">'+x.used+' / '+(x.limit+x.extra)+' phút</span></div><div class="bar bar-l"><i style="width:'+pct+'%"></i></div></div><div class="wrap" style="gap:8px">'+x.subjects.map(function(s){var sj=S.SUBJECTS[s]||{name:s,tone:'n'};return '<span class="chip t-'+esc(sj.tone)+'">'+esc(sj.name)+'</span>';}).join('')+'</div><div class="sl-row" style="gap:8px;margin-top:auto"><button type="button" class="sl-btn sl-btn-sm grow" data-edit="'+x.id+'"><i class="ic ic-edit"></i>Sửa</button><a class="sl-btn sl-btn-sm grow" href="/time?child='+x.id+'" data-pc="'+x.id+'"><i class="ic ic-clock"></i>Giờ học</a><a class="sl-btn sl-btn-sm sl-btn-p grow" href="/kids-picker">Vào học</a></div></div>';}
+  function chip(k,on){var sj=S.SUBJECTS[k]||{name:k,tone:'n'};return '<button type="button" class="chip '+(on?'t-'+esc(sj.tone):'t-n')+'" data-sj="'+esc(k)+'" aria-pressed="'+on+'" style="border:0;cursor:pointer">'+(on?'<i class="ic ic-check"></i>':'')+esc(sj.name)+'</button>';}
   function render(){
     var cs=S.get().children;
     var add=cs.length<4?'<a class="empty" href="/onboarding" style="flex:1 1 320px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px"><span class="ib t-n" style="width:56px;height:56px"><i class="ic ic-plus"></i></span><div class="b" style="color:var(--text-2)">Thêm bé thứ '+(cs.length+1)+'</div><div style="font-size:13px">Mỗi tài khoản có tối đa 4 hồ sơ.</div></a>':'';
@@ -62,7 +63,9 @@ if(P==='profiles'){
       html:'<div style="display:flex;flex-direction:column;gap:16px"><div class="field"><label class="lab" for="pf1">Tên hiển thị</label><input id="pf1" class="inp" value="'+esc(cur.name)+'" maxlength="30" autocomplete="off"></div><div class="field"><label class="lab" for="pf2">Năm sinh (không bắt buộc)</label><input id="pf2" class="inp" type="number" min="2005" max="'+year+'" value="'+(cur.birthYear||'')+'"></div><div class="field"><span class="lab">Lớp</span><div class="seg" id="pf-cls">'+[1,2,3,4,5].map(function(i){return '<span role="button" tabindex="0" class="'+(i===cur.cls?'on':'')+'">'+i+'</span>';}).join('')+'</div></div><div class="field"><span class="lab">Môn được học</span><div class="wrap" style="gap:8px" id="pf-sj">'+Object.keys(S.SUBJECTS).filter(function(k){return S.SUBJECTS[k].active!==false||subjects.indexOf(k)>-1;}).map(function(k){return chip(k,subjects.indexOf(k)>-1);}).join('')+'</div></div><div class="field"><span class="lab">Cho phép tìm kiếm</span><div class="sl-row" style="gap:10px"><span class="switch'+(cur.search?' on':'')+'" id="pf-search" role="switch" tabindex="0" aria-checked="'+!!cur.search+'" aria-label="Cho phép tìm kiếm"></span><span class="muted" style="font-size:13px">Chỉ tìm trong bài đã giao</span></div></div><span class="err hidden" id="pf-err" role="alert"></span>'+(S.get().children.length>1?'<div class="sl-row" style="justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid var(--line)"><span class="muted" style="font-size:12.5px">Xóa hồ sơ sẽ xóa cả dữ liệu học tập của bé.</span><button type="button" class="sl-btn sl-btn-d sl-btn-sm" id="pf-del" data-x="0"><i class="ic ic-trash"></i>Xóa hồ sơ</button></div>':'')+'</div>',
       ready:function(ov){
         var del=$('#pf-del',ov);if(del)del.addEventListener('click',function(){remove=true;});
-        $('#pf-sj',ov).addEventListener('click',function(e){var b=e.target.closest('[data-sj]');if(!b)return;var k=b.dataset.sj,i=subjects.indexOf(k);if(i>-1)subjects.splice(i,1);else subjects.push(k);b.outerHTML=chip(k,i<0);});
+        $('#pf-sj',ov).addEventListener('click',function(e){var b=e.target.closest('[data-sj]');if(!b)return;var k=b.dataset.sj,i=subjects.indexOf(k);if(i>-1)subjects.splice(i,1);else subjects.push(k);
+          /* Swap the chip in place and keep keyboard focus on it (BUG-087). */
+          var t=document.createElement('div');t.innerHTML=chip(k,i<0);var n=t.firstElementChild;b.replaceWith(n);n.focus();});
         $$('input',ov).forEach(function(i){i.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();$('[data-x="1"]',ov).click();}});});
       },
       submit:function(ov){
@@ -97,6 +100,18 @@ if(P==='profiles'){
 if(P==='weekly-sql'){
   var pr=$('[data-print]');if(pr)pr.addEventListener('click',function(e){e.__h=true;window.print();});
 }
+
+/* Family lesson editor: a True/False question shows "Đúng" and "Sai" instead of four empty boxes (BUG-055). */
+$$('[data-question-form]').forEach(function(f){
+  var type=f.querySelector('select[name="Type"]');if(!type)return;
+  var rows=$$('[data-option-row]',f),kept=[];
+  var apply=function(){var tf=type.value==='TrueFalse';
+    rows.forEach(function(r,i){var box=r.querySelector('input.inp');
+      if(tf){if(box.readOnly===false)kept[i]=box.value;r.hidden=i>1;box.readOnly=i<2;if(i<2)box.value=i===0?'Đúng':'Sai';}
+      else{r.hidden=false;if(box.readOnly){box.readOnly=false;box.value=kept[i]||'';}}});
+    var c=f.querySelector('input[name="Correct"]:checked');if(tf&&c&&+c.value>1)rows[0].querySelector('input[type=radio]').checked=true;};
+  type.addEventListener('change',apply);apply();
+});
 
 });
 })();

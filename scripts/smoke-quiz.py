@@ -300,7 +300,7 @@ def main():
             sql(f"DELETE FROM dbo.{table} WHERE LessonId IN ({lessons});")
         sql(f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});")
         sql(f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});")
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');")
         sql(f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';")
         sql(f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});")

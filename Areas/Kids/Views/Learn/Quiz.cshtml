@@ -58,7 +58,7 @@
     <div class="sl-row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
         <button class="sl-btn sl-btn-lg" type="button" data-prev hidden><i class="ic ic-arrowl"></i>Câu trước</button>
         <button class="k-btn" type="button" data-next hidden>Câu tiếp theo<i class="ic ic-arrowr"></i></button>
-        <button class="k-btn y" type="submit" data-submit><i class="ic ic-send"></i>Nộp bài</button>
+        <button class="k-btn y" type="submit" data-submit disabled="@(total == 0)"><i class="ic ic-send"></i>Nộp bài</button>
     </div>
     <p class="k-note" data-unanswered hidden role="status"></p>
 </form>

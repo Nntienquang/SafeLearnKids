@@ -60,11 +60,11 @@
         <dl class="ud-facts">
             <div class="ud-fact"><dt>Email</dt><dd>@(Model.EmailConfirmed ? "Đã xác minh" : "Chưa xác minh")</dd></div>
             <div class="ud-fact"><dt>Số bé</dt><dd>@user.Children</dd></div>
-            <div class="ud-fact"><dt>Tham gia</dt><dd>@user.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div>
-            <div class="ud-fact"><dt>Đăng nhập gần nhất</dt><dd>@(user.LastLoginAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa có")</dd></div>
+            <div class="ud-fact"><dt>Tham gia</dt><dd>@user.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</dd></div>
+            <div class="ud-fact"><dt>Đăng nhập gần nhất</dt><dd>@(user.LastLoginAt?.ToFamilyTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa có")</dd></div>
             @if (Model.LockedOutUntil is { } until)
             {
-                <div class="ud-fact"><dt>Tạm khóa đến</dt><dd>@until.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div>
+                <div class="ud-fact"><dt>Tạm khóa đến</dt><dd>@until.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</dd></div>
             }
         </dl>
     </div>
@@ -139,7 +139,7 @@
         <div class="card-h"><div class="card-t">Hồ sơ của bé (@Model.Children.Count)</div></div>
         @foreach (var child in Model.Children)
         {
-            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@child.Name</div><div class="muted" style="font-size:12.5px">@child.Grade@(child.BirthYear is null ? "" : $" · Sinh năm {child.BirthYear}")@(child.Subjects.Count == 0 ? "" : $" · {string.Join(", ", child.Subjects)}")</div></div><span class="muted" style="font-size:12.5px">@child.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span></div>
+            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@child.Name</div><div class="muted" style="font-size:12.5px">@child.Grade@(child.BirthYear is null ? "" : $" · Sinh năm {child.BirthYear}")@(child.Subjects.Count == 0 ? "" : $" · {string.Join(", ", child.Subjects)}")</div></div><span class="muted" style="font-size:12.5px">@child.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
         }
         @if (Model.Children.Count == 0)
         {
@@ -147,12 +147,12 @@
         }
     </div>
 }
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px">
     <div class="sl-card">
         <div class="card-h"><div class="card-t">Lịch sử đăng nhập</div></div>
         @foreach (var login in Model.Logins)
         {
-            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@(login.Succeeded ? "Thành công" : FailLabel(login.FailReason))</div><div class="muted" style="font-size:12.5px">@login.IpAddress</div></div><span class="muted" style="font-size:12.5px">@login.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span></div>
+            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@(login.Succeeded ? "Thành công" : FailLabel(login.FailReason))</div><div class="muted" style="font-size:12.5px">@login.IpAddress</div></div><span class="muted" style="font-size:12.5px">@login.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
         }
         @if (Model.Logins.Count == 0)
         {
@@ -163,7 +163,7 @@
         <div class="card-h"><div class="card-t">Nhật ký quản trị</div></div>
         @foreach (var entry in Model.Audit)
         {
-            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@ActionLabel(entry.Action)@(entry.Detail is null ? "" : $": {entry.Detail}")</div><div class="muted" style="font-size:12.5px">@entry.Actor</div></div><span class="muted" style="font-size:12.5px">@entry.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span></div>
+            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@ActionLabel(entry.Action)@(entry.Detail is null ? "" : $": {entry.Detail}")</div><div class="muted" style="font-size:12.5px">@entry.Actor</div></div><span class="muted" style="font-size:12.5px">@entry.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
         }
         @if (Model.Audit.Count == 0)
         {

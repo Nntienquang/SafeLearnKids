@@ -120,7 +120,7 @@ public class QuestionsController(
             item.Id, item.LessonId, Lesson = item.Lesson.Title, item.Text, item.QuestionType, item.Difficulty, item.Explanation, item.Status, item.Origin, item.AiModelName,
             item.KidExplanation, item.KidExplanationBy,
             Options = item.QuestionOptions.OrderBy(option => option.SortOrder).ThenBy(option => option.Id).Select(option => new { option.Text, option.IsCorrect }).ToList(),
-            Locked = item.QuizAttemptAnswers.Any()
+            Locked = item.QuizAttemptAnswers.Any() || db.CheckpointAnswers.Any(answer => answer.QuestionId == item.Id)
         }).FirstOrDefaultAsync(cancellationToken);
         if (question is null) return NotFound();
         var options = question.Options.Select(option => (string?)option.Text).ToList();
@@ -164,7 +164,8 @@ public class QuestionsController(
         model.LessonTitle = question.Lesson.Title;
         model.Origin = question.Origin;
         model.AiModelName = question.AiModelName;
-        model.Locked = await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken);
+        model.Locked = await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken)
+            || await db.CheckpointAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken);
         if (model.Locked)
         {
             // Children already answered: type, answers and the correct one stay as they were.
@@ -244,9 +245,11 @@ public class QuestionsController(
         if (Db is not { } db) return View("SqlOnly");
         var question = await db.Questions.Include(item => item.QuestionOptions).FirstOrDefaultAsync(item => item.Id == id && item.Lesson.OwnerParentId == null, cancellationToken);
         if (question is null) return NotFound();
-        if (await db.QuizQuestions.AnyAsync(item => item.QuestionId == id, cancellationToken) || await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken))
+        // Deleting would also remove the children's answers (quiz or video), so such a question is archived instead.
+        if (await db.QuizQuestions.AnyAsync(item => item.QuestionId == id, cancellationToken) || await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken)
+            || await db.CheckpointAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken))
         {
-            TempData["Error"] = "Câu hỏi đang nằm trong bài tập hoặc đã có bé trả lời. Hãy lưu trữ thay vì xóa.";
+            TempData["Error"] = "Câu hỏi đang nằm trong bài tập hoặc đã có bé trả lời (trong bài tập hay giữa video). Hãy lưu trữ thay vì xóa.";
             return RedirectToAction(nameof(Index), new { lesson = question.LessonId });
         }
         db.QuestionOptions.RemoveRange(question.QuestionOptions);
@@ -458,7 +461,7 @@ public class QuestionsController(
             // Only a known drafter name is kept (the page sends it after an AI draft); the admin saved it either way.
             var by = model.KidExplanationBy?.Trim();
             question.KidExplanationBy = model.KidExplanation is null ? null
-                : by is { Length: > 0 and <= 100 } && (by.StartsWith("claude-", StringComparison.Ordinal) || by == KidExplainer.OfflineModel) ? by : "admin";
+                : by is { Length: > 0 and <= 100 } && (by.StartsWith("claude-", StringComparison.Ordinal) || by.StartsWith("gemini-", StringComparison.Ordinal) || by == KidExplainer.OfflineModel) ? by : "admin";
         }
         question.Difficulty = model.Difficulty;
         if (!model.Locked) question.QuestionType = model.Type;

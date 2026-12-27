@@ -11,7 +11,7 @@
     <h1 class="kf" style="font-size:40px;margin:0">@heading</h1>
     <div class="sl-row" style="gap:26px">
         <div><div class="kf" style="font-size:48px;color:var(--primary-text)">@Model.Correct/@Model.Total</div><span class="k-note">câu đúng</span></div>
-        <div><div class="kf" style="font-size:48px;color:#B45309">@Model.Score.ToString("0.#")%</div><span class="k-note">điểm (đạt từ @Model.PassPercent%)</span></div>
+        <div><div class="kf" style="font-size:48px;color:var(--sun-text)">@Model.Score.ToString("0.#")%</div><span class="k-note">điểm (đạt từ @Model.PassPercent%)</span></div>
     </div>
     <div class="sl-row" style="gap:6px;color:#FFB020" role="img" aria-label="@stars trên 5 sao">
         @for (var i = 0; i < 5; i++)

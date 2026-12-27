@@ -19,21 +19,47 @@ public sealed class LessonFileStorage(IWebHostEnvironment environment)
         // Trust the bytes only: the browser's file name and type are attacker-controlled.
         var extension = kind switch
         {
-            "Document" => bytes.AsSpan().StartsWith("%PDF-"u8) ? ".pdf" : null,
+            "Document" => LooksLikePdf(bytes) ? ".pdf" : null,
             "Image" => ImageExtension(bytes),
             _ => null
         };
         if (extension is null) return null;
+        // Lesson photos lose their EXIF (GPS position, device) like avatars do (BUG-030).
+        if (kind == "Image")
+        {
+            if (ImageMetadata.Strip(bytes) is not { } clean) return null;
+            bytes = clean;
+        }
         System.IO.Directory.CreateDirectory(Directory);
         var name = Guid.NewGuid().ToString("N") + extension;
         await File.WriteAllBytesAsync(Path.Combine(Directory, name), bytes, cancellationToken);
         return PublicPath + name;
     }
 
+    // Best effort: the database change is already saved, so a file that is open or already gone is left alone instead
+    // of turning a finished action into an error page (BUG-029).
     public void Delete(string? url)
     {
-        if (url?.StartsWith(PublicPath, StringComparison.Ordinal) == true)
-            File.Delete(Path.Combine(Directory, Path.GetFileName(url)));
+        if (url?.StartsWith(PublicPath, StringComparison.Ordinal) != true || Path.GetFileName(url) is not { Length: > 0 } name) return;
+        try
+        {
+            File.Delete(Path.Combine(Directory, name));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    // A PDF starts with %PDF- and ends with %%EOF. A file that also carries HTML or script markup near its start (a
+    // polyglot that a browser could be tricked into reading as a page) is refused (BUG-031).
+    private static bool LooksLikePdf(byte[] bytes)
+    {
+        if (!bytes.AsSpan().StartsWith("%PDF-"u8)) return false;
+        var tail = System.Text.Encoding.Latin1.GetString(bytes, Math.Max(0, bytes.Length - 1024), Math.Min(1024, bytes.Length));
+        if (!tail.Contains("%%EOF", StringComparison.Ordinal)) return false;
+        var head = System.Text.Encoding.Latin1.GetString(bytes, 0, Math.Min(4096, bytes.Length));
+        return !(head.Contains("<html", StringComparison.OrdinalIgnoreCase) || head.Contains("<script", StringComparison.OrdinalIgnoreCase)
+                 || head.Contains("<svg", StringComparison.OrdinalIgnoreCase) || head.Contains("<!doctype", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? ImageExtension(ReadOnlySpan<byte> bytes)

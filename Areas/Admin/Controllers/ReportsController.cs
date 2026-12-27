@@ -107,7 +107,8 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
         }
         try
         {
-            if (!string.IsNullOrEmpty(rowVersion)) db.Entry(report).Property(item => item.RowVersion).OriginalValue = Convert.FromBase64String(rowVersion);
+            // The form always sends the version it showed; none at all counts as stale, so the check cannot be skipped.
+            db.Entry(report).Property(item => item.RowVersion).OriginalValue = Convert.FromBase64String(rowVersion ?? "");
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is DbUpdateConcurrencyException or FormatException)

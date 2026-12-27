@@ -5,7 +5,7 @@
     ViewData["Nav"] = "stats";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Tổng quan""");
     ViewData["Heading"] = """Thống kê nội dung""";
-    ViewData["Sub"] = $"Bài học, bài tập và tìm kiếm trong {Model.Days} ngày qua. Chỉ hiện số liệu tổng, không hiện bé cụ thể (US-49).";
+    ViewData["Sub"] = $"Bài học, bài tập và tìm kiếm trong {Model.Days} ngày qua. Chỉ hiện số liệu tổng, không hiện bé cụ thể.";
     var maxLearners = Math.Max(1, Model.Subjects.Count == 0 ? 1 : Model.Subjects.Max(row => row.Learners));
 }
 @section Actions {

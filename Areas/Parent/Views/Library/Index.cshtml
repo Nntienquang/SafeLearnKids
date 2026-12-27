@@ -5,7 +5,7 @@
     ViewData["Nav"] = "library";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Nội dung""");
     ViewData["Heading"] = """Thư viện bài học""";
-    ViewData["Sub"] = """Bài học đã được quản trị viên kiểm duyệt, lọc theo môn, lớp và loại bài (US-16).""";
+    ViewData["Sub"] = """Bài học đã được quản trị viên kiểm duyệt, lọc theo môn, lớp và loại bài.""";
     var filter = new Dictionary<string, string?>
     {
         ["subject"] = Model.Subject, ["grade"] = Model.Grade?.ToString(), ["type"] = Model.Type, ["tag"] = Model.Tag?.ToString(), ["q"] = Model.Q

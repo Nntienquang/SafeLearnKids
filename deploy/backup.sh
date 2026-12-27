@@ -3,21 +3,40 @@
 # Run from the project folder on the server:  ./deploy/backup.sh
 # Daily at 02:00:  crontab -e  then add  0 2 * * * cd /opt/safelearnkids && ./deploy/backup.sh >> backups/backup.log 2>&1
 set -euo pipefail
+# Backups hold the sign-in keys and every family's data: readable by this user only (BUG-073).
+umask 077
 cd "$(dirname "$0")/.."
-MSSQL_SA_PASSWORD=$(grep -E '^MSSQL_SA_PASSWORD=' .env | cut -d= -f2-)
+# A value from .env without a Windows line ending or surrounding quotes (BUG-088).
+env_value() { grep -E "^$1=" .env | tail -n1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+MSSQL_SA_PASSWORD=$(env_value MSSQL_SA_PASSWORD)
 stamp=$(date +%F-%H%M)
-project=$(docker compose ps --format '{{.Project}}' | head -n1)
+# The compose project name is fixed in docker-compose.yml ("name:"), so it is known even when the stack is stopped.
+project=$(docker compose config --format json 2>/dev/null | grep -o '"name": *"[^"]*"' | head -n1 | sed 's/.*"\([^"]*\)"$/\1/')
+project=${project:-safelearnkids}
 mkdir -p backups
 
 echo "[$stamp] database"
-docker compose exec -T db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b \
+# The password goes in the environment of the command inside the container, never on a command line (BUG-088).
+trap 'docker compose exec -T db rm -f "/var/opt/mssql/backup-$stamp.bak" >/dev/null 2>&1 || true' EXIT
+docker compose exec -T -e SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b \
     -Q "BACKUP DATABASE [hoctapchotre] TO DISK = N'/var/opt/mssql/backup-$stamp.bak' WITH INIT, CHECKSUM"
 docker compose cp "db:/var/opt/mssql/backup-$stamp.bak" "backups/hoctapchotre-$stamp.bak"
-docker compose exec -T db rm -f "/var/opt/mssql/backup-$stamp.bak"
 
 echo "[$stamp] uploads and keys"
 docker run --rm -v "${project}_uploads:/data:ro" -v "$PWD/backups:/out" alpine tar czf "/out/uploads-$stamp.tgz" -C /data .
 docker run --rm -v "${project}_appdata:/data:ro" -v "$PWD/backups:/out" alpine tar czf "/out/appdata-$stamp.tgz" -C /data .
 
-find backups -type f \( -name '*.bak' -o -name '*.tgz' \) -mtime +14 -delete
+# With BACKUP_PASSPHRASE in .env each file is encrypted (gpg AES-256) and the plain copy removed.
+BACKUP_PASSPHRASE=$(env_value BACKUP_PASSPHRASE || true)
+if [ -n "$BACKUP_PASSPHRASE" ]; then
+    for file in "backups/hoctapchotre-$stamp.bak" "backups/uploads-$stamp.tgz" "backups/appdata-$stamp.tgz"; do
+        gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 -o "$file.gpg" "$file" <<< "$BACKUP_PASSPHRASE"
+        rm -f "$file"
+    done
+else
+    echo "[$stamp] warning: BACKUP_PASSPHRASE is not set, backups are not encrypted"
+fi
+chmod 600 backups/*-"$stamp".* 2>/dev/null || true
+
+find backups -type f \( -name '*.bak' -o -name '*.tgz' -o -name '*.gpg' \) -mtime +14 -delete
 echo "[$stamp] done"

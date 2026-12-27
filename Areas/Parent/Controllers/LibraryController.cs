@@ -136,7 +136,7 @@ public class LibraryController(IServiceProvider services) : Controller
         if (Db is not { } db) return View("SqlOnly");
         var parentId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         if (!await Visible(db, parentId!).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(FamilyClock.Now);
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         string? problem = childIds.Count == 0 ? "Chọn ít nhất 1 bé để giao bài."
             : dueDate is { } due && (due < today || due > today.AddDays(MaxDueDays)) ? "Hạn hoàn thành phải từ hôm nay đến trong vòng 1 năm."
@@ -155,16 +155,17 @@ public class LibraryController(IServiceProvider services) : Controller
         var now = DateTime.UtcNow;
         foreach (var childId in mine.Except(busy))
             db.Assignments.Add(new Assignment { ChildProfileId = childId, LessonId = id, AssignedById = parentId, DueDate = dueDate, Note = note, Status = AssignmentStatus.Assigned, AssignedAt = now });
+        var added = mine.Count - busy.Count;
         try
         {
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
-            // A second tap assigned the same lesson a moment earlier.
+            // A second tap assigned the same lesson a moment earlier: nothing new was saved by this one (BUG-049).
             db.ChangeTracker.Clear();
+            added = 0;
         }
-        var added = mine.Count - busy.Count;
         TempData[added > 0 ? "Info" : "Error"] = added > 0
             ? $"Đã giao bài cho {added} bé" + (busy.Count > 0 ? $"; {busy.Count} bé đang có bài này nên giữ nguyên." : ".")
             : "Các bé đã chọn đang có bài này rồi.";
@@ -183,7 +184,7 @@ public class LibraryController(IServiceProvider services) : Controller
                 && item.QuizQuestions.Any(link => link.Question.Status == QuestionStatus.Published))
             .Select(item => new { item.Id, item.Title }).FirstOrDefaultAsync(cancellationToken);
         if (quiz is null) return NotFound();
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(FamilyClock.Now);
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         string? problem = childIds.Count == 0 ? "Chọn ít nhất 1 bé để giao bài tập."
             : dueDate is null ? "Chọn hạn nộp bài tập."
@@ -237,6 +238,7 @@ public class LibraryController(IServiceProvider services) : Controller
             TempData["Error"] = "Hãy chọn lý do báo cáo (ghi chú tối đa 500 ký tự).";
             return RedirectToAction(nameof(Details), new { id });
         }
+        using var gate = await KeyedGate.EnterAsync($"family:{parentId}", cancellationToken);
         if (!await db.ContentReports.AnyAsync(item => item.ReportedById == parentId && item.LessonId == id
                 && (item.Status == ReportStatus.Open || item.Status == ReportStatus.InReview), cancellationToken))
         {

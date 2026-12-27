@@ -51,11 +51,25 @@ public class DataRequestsController(UserManager<ApplicationUser> users, AccountA
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (note is { Length: > 500 } || (decision == "reject" && note is null) || decision is not ("approve" or "reject"))
         {
-            TempData["Error"] = decision == "reject" ? "Ghi lý do từ chối (tối đa 500 ký tự) để gửi cho phụ huynh." : "Chọn xóa hoặc từ chối.";
+            TempData["Error"] = decision is not ("approve" or "reject") ? "Chọn xóa hoặc từ chối."
+                : note is { Length: > 500 } ? "Ghi chú tối đa 500 ký tự."
+                : "Ghi lý do từ chối (tối đa 500 ký tự) để gửi cho phụ huynh.";
             return RedirectToAction(nameof(Index));
         }
         var adminId = users.GetUserId(User)!;
         var now = DateTime.UtcNow;
+        // Claim the request first, inside the transaction: of two admins deciding at once only one claims it, so the
+        // request is not handled twice (or deleted by one admin and marked "rejected" by the other).
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var claimed = await db.DataRequests.Where(item => item.Id == id && item.ProcessedById == null
+                && (item.Status == DataRequestStatus.Pending || item.Status == DataRequestStatus.Processing))
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, DataRequestStatus.Processing).SetProperty(item => item.ProcessedById, adminId), cancellationToken);
+        if (claimed == 0)
+        {
+            TempData["Error"] = "Yêu cầu này đã được xử lý.";
+            return RedirectToAction(nameof(Index));
+        }
+        await db.Entry(request).ReloadAsync(cancellationToken);
         if (decision == "approve")
         {
             var child = request.ChildProfileId is { } childId
@@ -79,7 +93,19 @@ public class DataRequestsController(UserManager<ApplicationUser> users, AccountA
         NotificationWriter.Add(db, request.ParentId, "System",
             decision == "approve" ? $"Đã xóa dữ liệu của {request.ChildName}" : $"Yêu cầu xóa dữ liệu của {request.ChildName} bị từ chối",
             request.DecisionNote, "/privacy");
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Data that still points at the child (BUG-049): nothing is half done, the request stays open.
+            await transaction.RollbackAsync(CancellationToken.None);
+            db.ChangeTracker.Clear();
+            TempData["Error"] = "Chưa xử lý được yêu cầu vì dữ liệu của bé vừa thay đổi. Hãy thử lại.";
+            return RedirectToAction(nameof(Index));
+        }
+        await transaction.CommitAsync(cancellationToken);
         await activity.ContentActionAsync(adminId, "DataRequest", id, decision == "approve" ? "ChildDataDeleted" : "ChildDataDeleteRejected",
             $"{request.ChildName} · {request.DecisionNote}");
         TempData["Info"] = decision == "approve" ? $"Đã xóa dữ liệu của {request.ChildName}." : "Đã từ chối yêu cầu và báo cho phụ huynh.";

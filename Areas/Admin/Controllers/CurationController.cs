@@ -22,6 +22,7 @@ public class CurationController(
 {
     private const int PageSize = Paging.PageSize;
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
+    private const string Stale = "Một quản trị viên khác vừa thay đổi mục này. Xem lại trạng thái mới rồi thử lại.";
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
     private string ActorId => users.GetUserId(User)!;
@@ -119,28 +120,35 @@ public class CurationController(
     }
 
     [HttpPost("admin-sources/{id:int}/edit")]
-    public async Task<IActionResult> Edit(int id, [FromForm] string? name, [FromForm] string? description, CancellationToken cancellationToken)
+    public async Task<IActionResult> Edit(int id, [FromForm] string? name, [FromForm] string? description, [FromForm] string? seenName,
+        [FromForm] string? seenDescription, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
         var source = await db.ContentSources.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (source is null) return NotFound();
+        // Saving over a newer name or description would undo another admin's edit (BUG-010). The values the admin saw are
+        // compared, not the RowVersion, which every background sync changes; SaveChanges still guards the last instant.
+        if (seenName != source.Name || (seenDescription ?? "") != (source.Description ?? "")) return Refuse(id, Stale);
         name = name?.Trim();
         if (name is null || name.Length is < 2 or > 150) return Refuse(id, "Tên nguồn cần từ 2 đến 150 ký tự.");
         if (description?.Trim() is { Length: > 500 }) return Refuse(id, "Mô tả tối đa 500 ký tự.");
         source.Name = name;
         source.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-        if (!await SaveAsync(db, cancellationToken)) return Refuse(id, SaveFailed);
+        if (!await SaveAsync(db, cancellationToken)) return Refuse(id, Stale);
         await activity.ContentActionAsync(ActorId, "ContentSource", id, "UpdateSource", name);
         TempData["Info"] = "Đã lưu thông tin nguồn.";
         return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost("admin-sources/{id:int}/status")]
-    public async Task<IActionResult> SetStatus(int id, [FromForm] string? to, [FromForm] string? note, CancellationToken cancellationToken)
+    public async Task<IActionResult> SetStatus(int id, [FromForm] string? to, [FromForm] string? note, [FromForm] string? from, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
         var source = await db.ContentSources.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (source is null) return NotFound();
+        // A decision is about the status the admin saw. A sync changes the row too, so the status (not the RowVersion) is
+        // compared here; SaveChanges still fails if the row changes between this read and the write (BUG-010).
+        if (from != source.Status) return Refuse(id, Stale);
         var allowed = source.Status switch
         {
             SourceStatus.Suggested => new[] { SourceStatus.Approved, SourceStatus.Rejected },
@@ -220,6 +228,7 @@ public class CurationController(
     }
 
     [HttpPost("admin-sources/{id:int}/assess")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> Assess(int id, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
@@ -247,11 +256,20 @@ public class CurationController(
         // Family choices go with the source. Videos stay unless the admin asked to remove the unused pending ones.
         await db.ParentSources.Where(link => link.SourceId == id).ExecuteDeleteAsync(cancellationToken);
         var deleted = await DeleteVideosAsync(db, removable, cancellationToken);
+        // A video left with no source at all counts as a standalone video and plays again. The videos that came only from
+        // this (suspended or rejected) source are blocked first, so deleting the source never reopens them for children.
+        var now = DateTime.UtcNow;
+        var blocked = await db.SourceVideos.Where(video => video.Status != VideoStatus.Blocked
+                && video.SourceVideoSources.Any(link => link.SourceId == id) && video.SourceVideoSources.All(link => link.SourceId == id))
+            .ExecuteUpdateAsync(set => set.SetProperty(video => video.Status, VideoStatus.Blocked)
+                .SetProperty(video => video.ReviewedById, ActorId).SetProperty(video => video.ReviewedAt, now)
+                .SetProperty(video => video.ReviewNote, "Nguồn của video đã bị xóa: " + source.Name), cancellationToken);
         db.ContentSources.Remove(source);
         if (!await SaveAsync(db, cancellationToken)) return Refuse(id, SaveFailed);
         await transaction.CommitAsync(cancellationToken);
         await activity.ContentActionAsync(ActorId, "ContentSource", id, "DeleteSource", source.Name + (deleted > 0 ? $" · xóa {deleted} video" : ""));
-        TempData["Info"] = deleted > 0 ? $"Đã xóa nguồn và {deleted} video chờ duyệt của nguồn." : "Đã xóa nguồn.";
+        TempData["Info"] = (deleted > 0 ? $"Đã xóa nguồn và {deleted} video chờ duyệt của nguồn." : "Đã xóa nguồn.")
+            + (blocked > 0 ? $" {blocked} video chỉ thuộc nguồn này đã được chặn." : "");
         return RedirectToAction(nameof(Index));
     }
 
@@ -289,14 +307,17 @@ public class CurationController(
             .FirstOrDefaultAsync(cancellationToken);
         if (video is null) return NotFound();
         if (video.Used) return RefuseVideo(target, "Video đang dùng trong bài học, câu hỏi hoặc báo cáo nên không xóa được. Hãy chặn video.");
+        int deleted;
         try
         {
-            await DeleteVideosAsync(db, [id], cancellationToken);
+            deleted = await DeleteVideosAsync(db, [id], cancellationToken);
         }
         catch (DbUpdateException)
         {
             return RefuseVideo(target, SaveFailed);
         }
+        // Nothing deleted (used meanwhile, or already gone): no success message and no audit entry (BUG-046).
+        if (deleted == 0) return RefuseVideo(target, "Video vừa được dùng trong bài học hoặc đã bị xóa, nên chưa xóa được. Hãy tải lại trang.");
         await activity.ContentActionAsync(ActorId, "SourceVideo", id, "DeleteVideo", video.Title);
         TempData["Info"] = "Đã xóa video.";
         return Redirect(target);
@@ -336,12 +357,13 @@ public class CurationController(
     }
 
     [HttpPost("admin-videos/{id:int}/status")]
-    public async Task<IActionResult> SetVideoStatus(int id, [FromForm] string? to, [FromForm] string? note, [FromForm] string? back, CancellationToken cancellationToken)
+    public async Task<IActionResult> SetVideoStatus(int id, [FromForm] string? to, [FromForm] string? note, [FromForm] string? back, [FromForm] string? from, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
         var video = await db.SourceVideos.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (video is null) return NotFound();
         var target = Url.IsLocalUrl(back) ? back! : Url.Action(nameof(Videos))!;
+        if (from != video.Status) return RefuseVideo(target, Stale);
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (to is not (VideoStatus.Approved or VideoStatus.Blocked or VideoStatus.Pending)) return RefuseVideo(target, "Trạng thái không hợp lệ.");
         if (to == VideoStatus.Blocked && note is null) return RefuseVideo(target, "Hãy ghi lý do chặn video.");
@@ -482,13 +504,21 @@ public class CurationController(
     // Links first, then the videos, in batches so a big channel stays under SQL Server's parameter limit.
     private static async Task<int> DeleteVideosAsync(SafeLearnDbContext db, List<int> ids, CancellationToken cancellationToken)
     {
+        // In one transaction, and the source links go only for the videos really deleted: a video that came into use
+        // meanwhile keeps its links (BUG-046).
         var deleted = 0;
+        var own = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken) : null;
+        await using var _ = own;
         foreach (var chunk in ids.Chunk(1000))
         {
-            await db.SourceVideoSources.Where(link => chunk.Contains(link.SourceVideoId)).ExecuteDeleteAsync(cancellationToken);
-            deleted += await db.SourceVideos.Where(video => chunk.Contains(video.Id)
-                && !video.LessonContents.Any() && !video.Questions.Any() && !video.ContentReports.Any()).ExecuteDeleteAsync(cancellationToken);
+            var free = await db.SourceVideos.Where(video => chunk.Contains(video.Id)
+                && !video.LessonContents.Any() && !video.Questions.Any() && !video.ContentReports.Any()).Select(video => video.Id).ToListAsync(cancellationToken);
+            if (free.Count == 0) continue;
+            await db.SourceVideoSources.Where(link => free.Contains(link.SourceVideoId)).ExecuteDeleteAsync(cancellationToken);
+            deleted += await db.SourceVideos.Where(video => free.Contains(video.Id)).ExecuteDeleteAsync(cancellationToken);
         }
+        if (own is not null) await own.CommitAsync(cancellationToken);
         return deleted;
     }
 

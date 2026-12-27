@@ -69,6 +69,8 @@ public record TimeStatus(int LimitMinutes, int ExtraMinutes, int UsedSeconds, Ti
     public int UsedMinutes => UsedSeconds / 60;
     public int RemainingMinutes => (RemainingSeconds + 59) / 60;
     public bool Allowed => Blocked is null;
+    // Set when the study window (not the minutes) is what stops the child right now.
+    public bool OutsideWindow { get; init; }
 }
 
 public class TimeLimitForm

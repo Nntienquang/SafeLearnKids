@@ -5,7 +5,7 @@
     ViewData["Nav"] = "pin";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Bảo vệ""");
     ViewData["Heading"] = """Mã PIN và chế độ trẻ""";
-    ViewData["Sub"] = """PIN của ba mẹ giữ bé trong chế độ học (US-50). PIN riêng của từng bé giữ hồ sơ của bé cho riêng bé (US-08).""";
+    ViewData["Sub"] = """PIN của ba mẹ giữ bé trong chế độ học. PIN riêng của từng bé giữ hồ sơ của bé cho riêng bé.""";
 }
 @if (TempData["Info"] is string info)
 {
@@ -18,7 +18,7 @@
 <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
     <form method="post" asp-action="Save" class="sl-card acc-form" style="flex:1 1 420px;min-width:0">
         <div class="card-t">@(Model.HasPin ? "Đổi mã PIN" : "Đặt mã PIN")</div>
-        <p class="muted" style="margin:0;font-size:13px">@(Model.HasPin ? $"PIN được đặt lần gần nhất lúc {Model.UpdatedAt?.ToLocalTime():dd/MM/yyyy HH:mm}." : "Chưa có PIN: khi rời chế độ trẻ, ba mẹ phải nhập mật khẩu tài khoản.")</p>
+        <p class="muted" style="margin:0;font-size:13px">@(Model.HasPin ? $"PIN được đặt lần gần nhất lúc {Model.UpdatedAt?.ToFamilyTime():dd/MM/yyyy HH:mm}." : "Chưa có PIN: khi rời chế độ trẻ, ba mẹ phải nhập mật khẩu tài khoản.")</p>
         <div asp-validation-summary="ModelOnly" class="err" role="alert"></div>
         <section class="acc-sec">
             <div style="display:flex;flex-wrap:wrap;gap:12px">
@@ -62,7 +62,7 @@
             <div class="sl-row" style="gap:12px;flex-wrap:wrap;padding:14px 0;border-top:1px solid var(--line);margin-top:12px;align-items:flex-end">
                 <div style="flex:1 1 180px;min-width:0">
                     <div class="b">@child.Name</div>
-                    <div class="muted" style="font-size:12.5px">@(child.HasPin ? $"Có PIN · đặt lúc {child.ChangedAt?.ToLocalTime():dd/MM/yyyy HH:mm}" : "Chưa có PIN: bé vào học không cần PIN")@(child.LockedMinutes is { } minutes ? $" · đang khóa {minutes} phút vì nhập sai nhiều lần" : "")</div>
+                    <div class="muted" style="font-size:12.5px">@(child.HasPin ? $"Có PIN · đặt lúc {child.ChangedAt?.ToFamilyTime():dd/MM/yyyy HH:mm}" : "Chưa có PIN: bé vào học không cần PIN")@(child.LockedMinutes is { } minutes ? $" · đang khóa {minutes} phút vì nhập sai nhiều lần" : "")</div>
                 </div>
                 <form method="post" asp-action="SaveChild" asp-route-id="@child.Id" class="sl-row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
                     <div class="field" style="width:110px"><label class="lab" for="cp-@child.Id">PIN mới</label><input class="inp" id="cp-@child.Id" name="pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="new-password" required /></div>

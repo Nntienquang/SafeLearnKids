@@ -5,7 +5,7 @@
     ViewData["Nav"] = "users";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Vận hành""");
     ViewData["Heading"] = """Người dùng""";
-    ViewData["Sub"] = """Thêm, sửa, xóa, khóa và phân quyền tài khoản (US-30).""";
+    ViewData["Sub"] = """Thêm, sửa, xóa, khóa và phân quyền tài khoản.""";
     var filter = new Dictionary<string, string?> { ["q"] = Model.Q, ["status"] = Model.Status, ["role"] = Model.Role };
 }
 @section Actions {
@@ -46,8 +46,8 @@
         <td><div class="sl-row" style="gap:12px"><partial name="_Avatar" model="@(new AvatarViewModel(row.AvatarUrl, row.Name, "av-s", "var(--grad)"))" /><div><div class="b">@row.Name</div><div class="muted" style="font-size:12.5px">@row.Email</div></div></div></td>
         <td>@(row.Roles.Count > 0 ? string.Join(", ", row.Roles) : "—")</td>
         <td class="b">@row.Children</td>
-        <td class="muted">@row.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</td>
-        <td class="muted">@(row.LastLoginAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa có")</td>
+        <td class="muted">@row.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy")</td>
+        <td class="muted">@(row.LastLoginAt?.ToFamilyTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa có")</td>
         <td><partial name="_StatusChip" model="row.Status" /></td>
         <td style="text-align:right"><a class="sl-btn sl-btn-sm" asp-action="Details" asp-route-id="@row.Id">Chi tiết</a></td>
     </tr>

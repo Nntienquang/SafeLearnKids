@@ -34,6 +34,12 @@ KEYWORD = f"cam{RUN[:8]}"
 VIDEO, PENDING_VIDEO = f"f{RUN[1:11]}", f"p{RUN[3:13]}"
 
 
+def row_version(table, row):
+    """The RowVersion the page would post, read from SQL as base64."""
+    value = sql(f"SELECT CONVERT(varchar(32), CAST(RowVersion AS varbinary(8)), 2) FROM dbo.{table} WHERE Id={row};")
+    return __import__("base64").b64encode(bytes.fromhex(value)).decode() if value else ""
+
+
 def free_url():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -207,32 +213,35 @@ def checks(url, directory):
         check(share_status(lesson) == "Pending" and other.request(f"/lesson-detail/{lesson}")[0] == 404, "a shared lesson waits for review and stays private")
         check(title in admin.request("/admin-community")[2] and "Hom nay con hoc dem den muoi." in admin.request(f"/admin-community/{lesson}")[2],
               "the admin sees the queue and previews the lesson")
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "reject")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "reject")])
         check(share_status(lesson) == "Pending", "rejecting needs a reason")
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "reject"), ("note", "Them giai thich")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "reject"), ("note", "Them giai thich")])
         check(share_status(lesson) == "Rejected" and sql(f"SELECT COUNT(*) FROM dbo.Notifications WHERE UserId=N'{author_id}' AND LinkUrl=N'/family-lessons/{lesson}#share';") == "1",
               "the admin rejects with a reason and the author is told")
         form(author, editor, share, [("agree", "true")])
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "approve")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "approve")])
         check(share_status(lesson) == "Approved", "after another try the admin approves it")
         page = other.request("/library?source=community")[2]
         check(title in page and "Family author" in page and other.request(f"/lesson-detail/{lesson}")[0] == 200, "every family now finds it in the library with the author's name")
         check(other.request(f"/kids-lesson?id={lesson}")[0] == 200 and other.request(f"/kids-quiz?id={quiz}")[0] == 200, "other children can open it and take its quiz")
+        seen = row_version("Lessons", lesson)
         form(author, editor, editor, lesson_form(subject, title + " v2", status="Published"))
         check(share_status(lesson) == "Pending" and other.request(f"/lesson-detail/{lesson}")[0] == 404, "changing an approved lesson sends it back for review")
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "approve")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", seen), ("decision", "approve")])
+        check(share_status(lesson) == "Pending", "an approval made on the version before the family's edit is refused (BUG-010)")
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "approve")])
         form(other, f"/kids-lesson?id={lesson}", f"/kids-lesson/{lesson}/report", [("reason", "Ads")])
         report = sql(f"SELECT Id FROM dbo.ContentReports WHERE LessonId={lesson} AND ChildProfileId={other_kid};")
         check(f"{title} v2" in admin.request("/admin-reports")[2], "reports on a community lesson reach the admins")
-        form(admin, "/admin-reports", f"/admin-reports/{report}", [("action", "remove"), ("resolution", "Go khoi cong dong")])
+        form(admin, "/admin-reports", f"/admin-reports/{report}", [("action", "remove"), ("resolution", "Go khoi cong dong"), ("rowVersion", row_version("ContentReports", report))])
         check(share_status(lesson) == "Rejected" and sql(f"SELECT Status FROM dbo.Lessons WHERE Id={lesson};") == "Published",
               "removing a reported community lesson takes it out of the community; the family keeps it")
         check(author.request(f"/kids-lesson?id={lesson}")[0] == 200 and other.request(f"/kids-lesson?id={lesson}")[0] == 404, "the author's child still learns it, other children do not")
         form(author, editor, share, [("agree", "true")])
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "approve")])
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "withdraw")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "approve")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "withdraw")])
         check(share_status(lesson) == "Approved", "withdrawing needs a reason")
-        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("decision", "withdraw"), ("note", "Noi dung cu")])
+        form(admin, f"/admin-community/{lesson}", f"/admin-community/{lesson}", [("rowVersion", row_version("Lessons", lesson)), ("decision", "withdraw"), ("note", "Noi dung cu")])
         check(share_status(lesson) == "Rejected", "the admin can withdraw an approved lesson")
         form(author, editor, share, [("agree", "true")])
         form(author, editor, f"{editor}/unshare")
@@ -271,7 +280,7 @@ def main():
                 f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});",
                 *[f"DELETE FROM dbo.{table} WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids}));"
                   for table in ("DailyUsages", "LearningSessions", "Streaks", "SubjectProgresses")],
-                f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+                f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                 f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');", f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';",
                 f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});", f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});",
                 f"DELETE FROM dbo.Users WHERE Email IN ({emails});"):

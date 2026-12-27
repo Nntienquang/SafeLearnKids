@@ -22,6 +22,32 @@ public static class FamilyLessonService
         return keywords.FirstOrDefault(keyword => all.Contains(keyword, StringComparison.OrdinalIgnoreCase));
     }
 
+    // What stops a family lesson from going to the community, checked again when the admin approves (BUG-046): a hidden
+    // subject, no content, a video that cannot play, or a blocked keyword in the text.
+    public static async Task<string?> CommunityProblemAsync(SafeLearnDbContext db, int lessonId, CancellationToken cancellationToken)
+    {
+        var lesson = await db.Lessons.AsNoTracking().Where(item => item.Id == lessonId)
+            .Select(item => new { SubjectActive = item.Subject.IsActive, item.Title, item.Summary }).FirstOrDefaultAsync(cancellationToken);
+        if (lesson is null) return "Không tìm thấy bài.";
+        if (!lesson.SubjectActive) return "Môn của bài đang ẩn, chưa duyệt lên cộng đồng được.";
+        var contents = await db.LessonContents.AsNoTracking().Where(item => item.LessonId == lessonId)
+            .Select(item => new
+            {
+                item.ContentKind, item.Title, item.Body,
+                Playable = item.SourceVideo != null && item.SourceVideo.Status == "Approved"
+                    && (!item.SourceVideo.SourceVideoSources.Any() || item.SourceVideo.SourceVideoSources.Any(link => link.Source.Status == "Approved"))
+            }).ToListAsync(cancellationToken);
+        if (contents.Count == 0) return "Bài chưa có nội dung nào.";
+        if (contents.Any(item => item.ContentKind == "Video" && !item.Playable))
+            return "Bài có video chưa được duyệt, đã bị chặn hoặc thuộc nguồn bị tạm ngưng.";
+        var questions = await db.Questions.AsNoTracking().Where(item => item.LessonId == lessonId && item.Status == QuestionStatus.Published)
+            .Select(item => item.Text + "\n" + item.Explanation).ToListAsync(cancellationToken);
+        // Only the system-wide keyword list counts for the community (a family's own list is theirs).
+        if (await BlockedWordAsync(db, "", [lesson.Title, lesson.Summary, .. contents.Select(item => item.Title), .. contents.Select(item => item.Body), .. questions], cancellationToken) is { } word)
+            return $"Bài có từ khóa bị chặn \"{word}\".";
+        return null;
+    }
+
     public static string BlockedMessage(string keyword) => $"Nội dung có từ khóa bị chặn \"{keyword}\". Hãy sửa lại cho phù hợp với trẻ.";
 
     // Same checks as the admin question form. Returns the answers to store and the index of the right one, or an error.

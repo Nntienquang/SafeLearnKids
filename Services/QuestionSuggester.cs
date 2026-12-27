@@ -24,9 +24,24 @@ public class AiOptions
     // Gemini only: a second model tried when the first one is out of quota or overloaded (each has its own free-tier quota).
     public string? FallbackModel { get; set; }
     // Only for a proxy or the local fake used by the smoke tests; empty means the provider's own API.
+    // BaseUrl serves the system's own provider only: a parent's key for the other provider never goes there (BUG-019).
+    // AnthropicBaseUrl / GeminiBaseUrl, when set, name the address for that one provider.
     public string? BaseUrl { get; set; }
+    public string? AnthropicBaseUrl { get; set; }
+    public string? GeminiBaseUrl { get; set; }
+
+    public string? BaseUrlFor(AiProvider provider)
+    {
+        var own = provider == AiProvider.Anthropic ? AnthropicBaseUrl : GeminiBaseUrl;
+        if (!string.IsNullOrWhiteSpace(own)) return own.Trim();
+        return provider == ActiveProvider && !string.IsNullOrWhiteSpace(BaseUrl) ? BaseUrl.Trim() : null;
+    }
 
     public bool Configured => !string.IsNullOrWhiteSpace(ApiKey);
+
+    // The checkout for credit packs is simulated (no payment gateway): paying adds credits at once. It is open only when
+    // this is set, or by default in Development, so a production server never gives away credits on the system key.
+    public bool? SimulatedCheckout { get; set; }
 
     public AiProvider ActiveProvider =>
         Enum.TryParse<AiProvider>(Provider, ignoreCase: true, out var chosen) ? chosen
@@ -38,7 +53,8 @@ public class AiOptions
     public string ModelFor(AiProvider provider) => provider switch
     {
         AiProvider.Gemini => Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) ? Model : DefaultGeminiModel,
-        _ => Model
+        // A Gemini model name is never sent to Anthropic (BUG-064).
+        _ => Model.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) ? new AiOptions().Model : Model
     };
 
     public string ActiveModel => ModelFor(ActiveProvider);
@@ -52,13 +68,14 @@ public class AiOptions
         return new AiOptions
         {
             ApiKey = key.Trim(), Provider = provider.ToString(), Model = model,
-            FallbackModel = provider == AiProvider.Gemini ? FallbackModel : null, BaseUrl = BaseUrl
+            FallbackModel = provider == AiProvider.Gemini ? FallbackModel : null, BaseUrl = BaseUrlFor(provider)
         };
     }
 
     public AnthropicClient CreateClient()
     {
-        return string.IsNullOrWhiteSpace(BaseUrl) ? new AnthropicClient { ApiKey = ApiKey } : new AnthropicClient { ApiKey = ApiKey, BaseUrl = BaseUrl };
+        var baseUrl = BaseUrlFor(AiProvider.Anthropic);
+        return baseUrl is null ? new AnthropicClient { ApiKey = ApiKey } : new AnthropicClient { ApiKey = ApiKey, BaseUrl = baseUrl };
     }
 }
 
@@ -92,7 +109,9 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
         var model = settings.ActiveModel;
         try
         {
-            var raw = await AskAiAsync(settings, lesson, count, model, cancellationToken);
+            var (raw, answered) = await AskAiAsync(settings, lesson, count, model, cancellationToken);
+            // The model that really answered (Gemini may have moved to its fallback), cut to the column size (BUG-049).
+            model = answered.Length > 60 ? answered[..60] : answered;
             if (raw is null) return new SuggestionResult([], model, "AI không tạo câu hỏi cho bài này. Hãy thử lại hoặc soạn tay.");
             var questions = Parse(raw, lesson.Existing).Take(count).ToList();
             return new SuggestionResult(questions, model, questions.Count == 0 ? "AI chưa tạo được câu hỏi hợp lệ. Hãy thử lại." : null);
@@ -108,14 +127,14 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
             logger.LogWarning("Question suggestion failed: {Message}", error.Message);
             return new SuggestionResult([], model, "Chưa gọi được dịch vụ AI. Kiểm tra cấu hình Ai:ApiKey hoặc thử lại.");
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception error) when ((error is HttpRequestException or TaskCanceledException or JsonException) && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Question suggestion failed: {Type}: {Message}", error.GetType().Name, error.Message);
             return new SuggestionResult([], model, "Chưa gọi được dịch vụ AI. Vui lòng thử lại.");
         }
     }
 
-    private async Task<string?> AskAiAsync(AiOptions settings, LessonSource lesson, int count, string model, CancellationToken cancellationToken)
+    private async Task<(string? Text, string Model)> AskAiAsync(AiOptions settings, LessonSource lesson, int count, string model, CancellationToken cancellationToken)
     {
         var source = string.Join("\n\n", lesson.Readings);
         if (source.Length > MaxSourceChars) source = source[..MaxSourceChars];
@@ -161,7 +180,7 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
             })
         };
         if (settings.UsesGemini)
-            return (await gemini.GenerateJsonAsync(SystemPrompt, prompt, schema, cancellationToken, settings))?.Text;
+            return await gemini.GenerateJsonAsync(SystemPrompt, prompt, schema, cancellationToken, settings) is { } reply ? (reply.Text, reply.Model) : (null, model);
         var response = await settings.CreateClient().Beta.Messages.Create(new MessageCreateParams
         {
             Model = model,
@@ -173,8 +192,8 @@ public partial class QuestionSuggester(IOptions<AiOptions> options, GeminiClient
             System = SystemPrompt,
             Messages = [new BetaUserMessageParam { Content = prompt }]
         }, cancellationToken);
-        if (response.StopReason == "refusal" || response.StopReason == "max_tokens") return null;
-        return string.Concat(response.Content.Select(block => block.TryPickText(out var text) ? text.Text : ""));
+        if (response.StopReason == "refusal" || response.StopReason == "max_tokens") return (null, model);
+        return (string.Concat(response.Content.Select(block => block.TryPickText(out var text) ? text.Text : "")), model);
     }
 
     // Never trust the model blindly: lengths, option counts and the correct index are checked like a hand-written question.

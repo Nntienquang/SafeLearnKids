@@ -142,6 +142,8 @@ public class AccountController(
         if (!ModelState.IsValid) return View("CheckEmail", model);
         var user = await users.FindByEmailAsync(model.Email.Trim());
         if (user is { IsActive: true, EmailConfirmed: false }) await email.SendConfirmationAsync(user, cancellationToken);
+        // The same words whether or not the address has an account, so the page reveals nothing (BUG-079).
+        TempData["Info"] = "Đã nhận yêu cầu. Nếu địa chỉ cần xác minh, thư mới sẽ đến trong vài phút; hãy kiểm tra cả thư rác.";
         return RedirectToAction(nameof(CheckEmail));
     }
 
@@ -164,9 +166,13 @@ public class AccountController(
                 var result = await users.ConfirmEmailAsync(user, token);
                 if (result.Succeeded)
                 {
-                    // Invited accounts start without a password, so they choose one now.
+                    // Invited accounts start without a password, so they choose one now. The form is shown in this
+                    // response, so the setup token never travels in a URL (history, proxy and access logs) (BUG-033).
                     if (!await users.HasPasswordAsync(user))
-                        return RedirectToAction(nameof(ResetPassword), new { email = user.Email, token = await email.PasswordSetupTokenAsync(user) });
+                    {
+                        ModelState.Clear();
+                        return View(nameof(ResetPassword), new ResetPasswordViewModel { Email = user.Email!, Token = await email.PasswordSetupTokenAsync(user) });
+                    }
                     TempData["Info"] = "Đã xác minh email. Bạn có thể đăng nhập.";
                     return RedirectToAction(nameof(Login));
                 }
@@ -218,6 +224,9 @@ public class AccountController(
             var result = await users.ResetPasswordAsync(user, token, model.Password);
             if (result.Succeeded)
             {
+                // A new password ends an old lockout: the owner proved control of the mailbox (BUG-064).
+                await users.SetLockoutEndDateAsync(user, null);
+                await users.ResetAccessFailedCountAsync(user);
                 await signIn.SignOutAsync();
                 TempData["Info"] = "Đã đặt lại mật khẩu. Hãy đăng nhập lại.";
                 return RedirectToAction(nameof(Login));
@@ -241,7 +250,25 @@ public class AccountController(
         if (!ModelState.IsValid) return View(model);
         var user = await users.GetUserAsync(User);
         if (user is null) return Challenge();
-        var result = await users.ChangePasswordAsync(user, model.CurrentPassword, model.Password);
+        // The current password is checked under the login lockout, so this form cannot be used to guess it (BUG-032).
+        switch (await PasswordGuard.CheckAsync(users, user, model.CurrentPassword))
+        {
+            case PasswordGuard.Outcome.Wrong:
+                ModelState.AddModelError(nameof(model.CurrentPassword), "Mật khẩu hiện tại chưa đúng.");
+                return View(model);
+            case PasswordGuard.Outcome.LockedOut:
+                ModelState.AddModelError(nameof(model.CurrentPassword), PasswordGuard.LockedMessage);
+                return View(model);
+        }
+        IdentityResult result;
+        try
+        {
+            result = await users.ChangePasswordAsync(user, model.CurrentPassword, model.Password);
+        }
+        catch (FormatException)
+        {
+            result = IdentityResult.Failed(new IdentityError { Code = "PasswordMismatch" });
+        }
         if (!result.Succeeded)
         {
             if (result.Errors.Any(error => error.Code == "PasswordMismatch"))
@@ -249,6 +276,7 @@ public class AccountController(
             else AddPasswordErrors(result);
             return View(model);
         }
+        await activity.AdminActionAsync(user.Id, "PasswordChanged", user.Id);
         await signIn.SignOutAsync();
         TempData["Info"] = "Đã đổi mật khẩu và kết thúc các phiên đăng nhập. Hãy đăng nhập lại.";
         return RedirectToAction(nameof(Login));

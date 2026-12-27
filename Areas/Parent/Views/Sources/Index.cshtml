@@ -5,7 +5,7 @@
     ViewData["Nav"] = "sources";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Nội dung""");
     ViewData["Heading"] = """Nguồn nội dung""";
-    ViewData["Sub"] = """Chặn hoặc cho phép từng nguồn đã duyệt cho gia đình, và đề xuất nguồn mới (US-21).""";
+    ViewData["Sub"] = """Chặn hoặc cho phép từng nguồn đã duyệt cho gia đình, và đề xuất nguồn mới.""";
 }
 @if (TempData["Info"] is string info)
 {
@@ -67,7 +67,7 @@
         @foreach (var suggestion in Model.Suggestions)
         {
             <div class="sl-row" style="gap:12px;padding:12px 0;border-top:1px solid var(--line);margin-top:10px">
-                <div class="grow" style="min-width:0"><div class="b">@suggestion.Name</div><div class="muted" style="font-size:12.5px">@SourceStatus.PlatformLabel(suggestion.Platform) · @suggestion.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")@(suggestion.ReviewNote is null ? "" : " · " + suggestion.ReviewNote)</div></div>
+                <div class="grow" style="min-width:0"><div class="b">@suggestion.Name</div><div class="muted" style="font-size:12.5px">@SourceStatus.PlatformLabel(suggestion.Platform) · @suggestion.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy")@(suggestion.ReviewNote is null ? "" : " · " + suggestion.ReviewNote)</div></div>
                 <span class="chip @SourceStatus.Tone(suggestion.Status)">@SourceStatus.Label(suggestion.Status)</span>
             </div>
         }

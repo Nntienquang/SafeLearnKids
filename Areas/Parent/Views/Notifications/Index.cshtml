@@ -5,7 +5,7 @@
     ViewData["Nav"] = "notifications";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Tài khoản""");
     ViewData["Heading"] = """Thông báo""";
-    ViewData["Sub"] = $"{Model.Unread} thông báo chưa đọc. Chọn loại muốn nhận ở Cài đặt (US-50).";
+    ViewData["Sub"] = $"{Model.Unread} thông báo chưa đọc. Chọn loại muốn nhận ở Cài đặt.";
 }
 @section Actions {
 <div class="sl-row" style="gap:8px;flex-wrap:wrap">
@@ -30,7 +30,7 @@
                 {
                     <div style="font-size:13.5px;margin-top:2px">@row.Body</div>
                 }
-                <div class="muted" style="font-size:12px;margin-top:2px">@NotificationKind.Label(row.Type) · @row.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                <div class="muted" style="font-size:12px;margin-top:2px">@NotificationKind.Label(row.Type) · @row.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</div>
             </div>
             <form asp-action="Open" asp-route-id="@row.Id" method="post"><button class="sl-btn sl-btn-sm @(row.IsRead ? "" : "sl-btn-p")" type="submit">@(row.Link is null ? "Đã đọc" : "Xem")</button></form>
             <form asp-action="Delete" asp-route-id="@row.Id" method="post"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Xóa thông báo @row.Title"><i class="ic ic-trash"></i></button></form>

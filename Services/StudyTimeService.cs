@@ -11,8 +11,10 @@ public static class StudyTimeService
     public const int DefaultDailyMinutes = 60;
     public const int MaxReportSeconds = 60;
     private static readonly TimeSpan SessionGap = TimeSpan.FromMinutes(5);
+    // Slack for network delay between two reports.
+    private const int ElapsedSlackSeconds = 2;
 
-    public static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    public static DateOnly Today => DateOnly.FromDateTime(FamilyClock.Now);
 
     // dbo.TimeLimitOverrides.Weekday: 1 = Monday ... 7 = Sunday.
     public static int Weekday(DateOnly day) => ((int)day.DayOfWeek + 6) % 7 + 1;
@@ -31,25 +33,31 @@ public static class StudyTimeService
             .SumAsync(item => item.GrantedMinutes ?? 0, cancellationToken);
         var used = await db.DailyUsages.Where(item => item.ChildProfileId == childId && item.UsageDate == today)
             .Select(item => item.Seconds).FirstOrDefaultAsync(cancellationToken);
-        var now = TimeOnly.FromDateTime(DateTime.Now);
+        var now = TimeOnly.FromDateTime(FamilyClock.Now);
         string? blocked = null;
-        if (policy?.StudyStart is { } start && policy.StudyEnd is { } end && !InWindow(now, start, end))
-            blocked = $"Bây giờ ngoài giờ học. Con được học từ {start:HH\\:mm} đến {end:HH\\:mm}.";
+        var outside = policy?.StudyStart is { } start && policy.StudyEnd is { } end && !InWindow(now, start, end);
+        if (outside)
+            blocked = $"Bây giờ ngoài giờ học. Con được học từ {policy!.StudyStart:HH\\:mm} đến {policy.StudyEnd:HH\\:mm}.";
         else if (used >= (limit + extra) * 60)
             blocked = limit + extra == 0 ? "Hôm nay là ngày nghỉ học." : "Con đã học hết giờ của hôm nay.";
-        return new TimeStatus(limit, extra, used, policy?.StudyStart, policy?.StudyEnd, policy?.BreakEveryMinutes, blocked);
+        return new TimeStatus(limit, extra, used, policy?.StudyStart, policy?.StudyEnd, policy?.BreakEveryMinutes, blocked) { OutsideWindow = outside };
     }
 
-    // Adds reported study time to today's usage and the open session. Returns whether a break reminder is due.
-    public static async Task<bool> AddAsync(SafeLearnDbContext db, int childId, int seconds, CancellationToken cancellationToken)
+    // Adds reported study time to today's usage and the open session. The page's number is only an upper bound: a report
+    // never counts more than the real time since the child's previous report (plus a little slack), so fast or parallel
+    // requests and two open tabs cannot inflate study time. Returns whether a break reminder is due and the seconds counted.
+    public static async Task<(bool BreakDue, int Counted)> AddAsync(SafeLearnDbContext db, int childId, int seconds, CancellationToken cancellationToken)
+    {
+        // One report at a time per child, so parallel requests (or two open tabs) cannot all count the same minute.
+        using var gate = await KeyedGate.EnterAsync($"time:{childId}", cancellationToken);
+        return await AddLockedAsync(db, childId, seconds, cancellationToken);
+    }
+
+    private static async Task<(bool BreakDue, int Counted)> AddLockedAsync(SafeLearnDbContext db, int childId, int seconds, CancellationToken cancellationToken)
     {
         seconds = Math.Clamp(seconds, 0, MaxReportSeconds);
         var today = Today;
         var now = DateTime.UtcNow;
-        var usage = await db.DailyUsages.FirstOrDefaultAsync(item => item.ChildProfileId == childId && item.UsageDate == today, cancellationToken);
-        if (usage is null) db.DailyUsages.Add(new DailyUsage { ChildProfileId = childId, UsageDate = today, Seconds = seconds });
-        else usage.Seconds += seconds;
-
         var session = await db.LearningSessions.Where(item => item.ChildProfileId == childId && item.EndedAt == null)
             .OrderByDescending(item => item.LastHeartbeatAt).FirstOrDefaultAsync(cancellationToken);
         if (session is not null && now - session.LastHeartbeatAt > SessionGap)
@@ -64,6 +72,15 @@ public static class StudyTimeService
             session = new LearningSession { ChildProfileId = childId, StartedAt = now, LastHeartbeatAt = now };
             db.LearningSessions.Add(session);
         }
+        else
+        {
+            var elapsed = (int)Math.Ceiling(Math.Max(0, (now - session.LastHeartbeatAt).TotalSeconds));
+            seconds = Math.Min(seconds, elapsed + ElapsedSlackSeconds);
+        }
+        var usage = await db.DailyUsages.FirstOrDefaultAsync(item => item.ChildProfileId == childId && item.UsageDate == today, cancellationToken);
+        if (usage is null) db.DailyUsages.Add(new DailyUsage { ChildProfileId = childId, UsageDate = today, Seconds = seconds });
+        else usage.Seconds += seconds;
+
         var before = session.ActiveSeconds;
         session.ActiveSeconds += seconds;
         session.LastHeartbeatAt = now;
@@ -72,14 +89,16 @@ public static class StudyTimeService
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException) when (db.ChangeTracker.Entries<DailyUsage>().Any(entry => entry.State == EntityState.Added))
         {
-            // Two tabs created today's usage row together; count this report on the row that won.
-            db.ChangeTracker.Clear();
+            // Another server instance created today's usage row first: keep the session, count this report on that row.
+            foreach (var entry in db.ChangeTracker.Entries<DailyUsage>().Where(entry => entry.State == EntityState.Added).ToList()) entry.State = EntityState.Detached;
+            await db.SaveChangesAsync(cancellationToken);
             await db.DailyUsages.Where(item => item.ChildProfileId == childId && item.UsageDate == today)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Seconds, item => item.Seconds + seconds), cancellationToken);
         }
-        return breakEvery is > 0 && before / (breakEvery.Value * 60) < session.ActiveSeconds / (breakEvery.Value * 60);
+        var due = breakEvery is > 0 && before / (breakEvery.Value * 60) < session.ActiveSeconds / (breakEvery.Value * 60);
+        return (due, seconds);
     }
 
     public static async Task EndSessionAsync(SafeLearnDbContext db, int childId, string reason, CancellationToken cancellationToken) =>

@@ -10,7 +10,7 @@
 <main style="flex:1;min-width:0;padding:8px 48px 40px;display:flex;flex-direction:column;gap:22px" data-lesson="@lesson.Id">
 <div class="sl-row" style="gap:14px;flex-wrap:wrap">
     <a class="k-pill" href="/kids-subject?s=@SafeLearnKids.Web.Services.SubjectCatalog.Key(lesson.SubjectCode)"><i class="ic ic-arrowl"></i>@lesson.Subject</a>
-    <h1 class="kf grow" style="font-size:34px">@lesson.Title</h1>
+    <h1 class="kf grow" style="font-size:clamp(24px,6vw,34px);flex:1 1 260px;min-width:0;overflow-wrap:anywhere">@lesson.Title</h1>
     <form asp-action="Favorite" asp-route-id="@lesson.Id" method="post">
         <input type="hidden" name="back" value="@back" />
         <button class="k-pill" type="submit" aria-pressed="@(lesson.Favorite ? "true" : "false")" style="@(lesson.Favorite ? "color:var(--rose-text)" : "")"><i class="ic ic-heart"></i>@(lesson.Favorite ? "Đã thích" : "Yêu thích")</button>
@@ -18,10 +18,15 @@
 </div>
 @if (TempData["Badge"] is string badge)
 {
-    <a class="banner t-p" role="status" href="/kids-badges" style="font-weight:700;font-size:16px"><i class="ic ic-trophy"></i>@badge</a>
+    <div role="status"><a class="banner t-p" href="/kids-badges" style="font-weight:700;font-size:16px"><i class="ic ic-trophy"></i>@badge</a></div>
 }
 <div style="display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start">
     <div class="sl-col" style="flex:2 1 560px;min-width:0;gap:16px">
+        @* Shown even when no part can play (a hidden video), so a child's safety report is always acknowledged (BUG-084). *@
+        @if (TempData["Kid"] is string praise)
+        {
+            <div class="banner t-g" role="status" style="font-weight:700;font-size:18px"><i class="ic ic-trophy"></i>@praise</div>
+        }
         @if (total > 0)
         {
             @* One part at a time, like a slide. ?p= opens a part already learned again; later parts stay locked. *@
@@ -47,10 +52,6 @@
                         }
                     }
                 </nav>
-                @if (TempData["Kid"] is string praise)
-                {
-                    <div class="banner t-g" role="status" style="font-weight:700;font-size:18px"><i class="ic ic-trophy"></i>@praise</div>
-                }
                 <div class="sl-row" style="gap:12px"><span class="ib t-@Model.Look.Tone"><i class="ic ic-@(i < Model.SectionsDone || lesson.Done ? "check" : LessonKind.Icon(part.Kind))"></i></span><div class="kf grow" style="font-size:22px">Phần @(i + 1)/@total: @(part.Title ?? LessonKind.ContentLabel(part.Kind))</div></div>
                     @switch (part.Kind)
                     {

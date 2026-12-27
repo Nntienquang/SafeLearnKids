@@ -47,7 +47,7 @@ public sealed class GeminiClient(HttpClient http, IOptions<AiOptions> options)
 
     private async Task<GeminiReply?> GenerateWithAsync(AiOptions settings, string model, string system, string prompt, Dictionary<string, JsonElement> schema, CancellationToken cancellationToken)
     {
-        var baseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl) ? DefaultBaseUrl : settings.BaseUrl.TrimEnd('/');
+        var baseUrl = settings.BaseUrlFor(AiProvider.Gemini)?.TrimEnd('/') ?? DefaultBaseUrl;
         var generation = new Dictionary<string, object>
         {
             ["responseMimeType"] = "application/json",

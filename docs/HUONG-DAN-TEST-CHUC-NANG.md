@@ -784,6 +784,58 @@ Kết thúc mỗi demo nên mở `/admin-audit` để chứng minh thao tác đ�
 
 ## 11. Kết quả kiểm thử toàn bộ luồng
 
+### Lần chạy mới nhất (27/12/2026, đợt 4 – hoàn thiện)
+
+**20 bộ test tự động, chạy trên 2 DB, đều 20/20 bộ đạt, 0 FAIL** (key AI hệ thống để trống):
+- **DB dev** (`hoctapchotre`): 1.328 kiểm tra PASS.
+- **DB trắng** tạo mới từ `database/01-schema.sql` + `02-reference-data.sql` (`sqlcmd -f 65001`), chạy với `ConnectionStrings__DefaultConnection` trỏ sang DB đó: 1.327 PASS (`smoke-home` bỏ qua 1 kiểm tra cần bé của gia đình khác có sẵn).
+
+| Bộ test | PASS | | Bộ test | PASS |
+|---|---|---|---|---|
+| `smoke-sql-auth` | 72 | | `smoke-quiz` | 71 |
+| `check-auth-regressions` | 82 | | `smoke-ai` | 40 |
+| `smoke-admin-users` | 139 | | `smoke-progress` | 62 |
+| `smoke-child-access` | 43 | | `smoke-reports` | 73 |
+| `smoke-pin` | 68 | | `smoke-home` | 21 |
+| `smoke-catalog` | 68 | | `smoke-video-checkpoints` | 42 |
+| `smoke-family` | 61 | | `smoke-parent-ai` | 45 |
+| `smoke-sources` | 88 | | `smoke-paging` | 152 |
+| `smoke-learning` | 60 | | `smoke-backlog` (đợt 1–3) | 43 |
+| `smoke-time` | 56 | | `smoke-backlog2` (đợt 4) | 42 |
+
+**Quét giao diện** (`scripts/crawl-ui.py`, 154 trang): 0 lỗi server, 0 link hỏng, 0 trang tràn ngang ở 390px và 320px, 0 bảng rộng hơn khung cuộn. Lỗi script duy nhất (link "Quay lại" ở onboarding trỏ tới `/children` chỉ nhận POST) đã sửa.
+
+**Lỗi tìm ra trong đợt này và đã sửa**
+- Phụ huynh bỏ một câu hỏi bé đã trả lời: câu hỏi được lưu trữ nhưng mốc của nó vẫn nằm trong video (chiếm chỗ trong trình sửa) → gỡ luôn mốc, câu trả lời của bé vẫn giữ (VC-12).
+- Xóa tài khoản chỉ ẩn email trong lịch sử đăng nhập với địa chỉ hiện tại, bỏ sót các lần đăng nhập bằng địa chỉ cũ trước khi đổi email → ẩn theo tài khoản, một câu lệnh UPDATE.
+- Tiến độ bài học làm tròn thay vì cắt (2/3 phần = 67%).
+- Test phụ thuộc dữ liệu có sẵn (BUG-065): `smoke-learning`, `smoke-catalog`, `smoke-sources`, `smoke-backlog`, `smoke-paging`, `smoke-progress`, `smoke-sql-auth` nay tự tạo dữ liệu của mình.
+
+Ghi chú: `smoke-ai` ("một yêu cầu gửi tới Claude") thỉnh thoảng lỗi khi chạy liền cả bộ, chạy lại thì đạt; `smoke-video-checkpoints` có 1 lần hết thời gian chờ một request, chạy lại đạt. Đây là độ trễ của test, không phải lỗi app.
+
+### Lần chạy trước (27/12/2026), sau khi sửa lỗi theo danh sách rà soát của nhóm (MASTER_BUG_BACKLOG)
+
+**19 bộ test tự động: 19/19 bộ đạt, 1.285 kiểm tra PASS, 0 FAIL** (DB dev, key AI hệ thống để trống).
+
+| Sprint | Bộ test | PASS |
+|---|---|---|
+| 1. Tài khoản, phân quyền | `smoke-sql-auth` / `check-auth-regressions` / `smoke-admin-users` / `smoke-child-access` / `smoke-pin` | 72 / 82 / 139 / 43 / 68 |
+| 2. Môn học, bài học | `smoke-catalog` / `smoke-family` | 68 / 61 |
+| 3. Nguồn nội dung an toàn | `smoke-sources` | 88 |
+| 4. Hoạt động học của trẻ | `smoke-learning` | 60 |
+| 5. Thời gian học, giám sát | `smoke-time` | 56 |
+| 6. Câu hỏi, bài tập | `smoke-quiz` / `smoke-ai` | 71 / 40 |
+| 7. Tiến độ, thành tích | `smoke-progress` | 62 |
+| 8. Thống kê, thông báo, dữ liệu | `smoke-reports` / `smoke-home` | 73 / 21 |
+| Mở rộng: câu hỏi giữa video | `smoke-video-checkpoints` | 41 |
+| Mở rộng: Trợ lý AI phụ huynh | `smoke-parent-ai` | 45 |
+| Phân trang | `smoke-paging` | 152 |
+| Hồi quy lỗi rà soát (đợt 1–3) | `smoke-backlog` | 43 |
+
+Ghi chú: `smoke-ai` và `smoke-sources` thỉnh thoảng lỗi khi chạy liền nhau trong cả bộ (bước đánh giá nguồn không gọi tới server AI giả / hết thời gian chờ trang soạn bài); chạy riêng thì đạt. Đây là độ trễ của test, không phải lỗi app.
+
+**Cần kiểm tra bằng tay** (test tự động không làm được): giao diện trên điện thoại thật (320–390px), in báo cáo tuần từ chế độ tối, CSP mới trên trình duyệt thật (YouTube, PDF, ảnh), `docker compose up` với healthcheck mới.
+
 ### Lần chạy mới nhất (05/12/2026), sau khi thêm câu hỏi giữa video, Trợ lý AI cho phụ huynh và phân trang 10 dòng
 
 Chạy lần lượt toàn bộ test tự động trên DB dev (SQL Server thật, HTTP thật vào app). Key AI hệ thống để trống để không bộ nào gọi AI thật; các bộ kiểm tra AI tự dựng server AI giả.

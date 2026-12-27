@@ -40,12 +40,15 @@ public static class AiSource
     public const string OwnKey = "OwnKey";
     public const string Credit = "Credit";
     public const string Offline = "Offline";
+    // The parent saved a key that can no longer be decrypted (server keys changed): no credit is spent in its place.
+    public const string KeyUnreadable = "KeyUnreadable";
 
     public static string Label(string source) => source switch
     {
         OwnKey => "Key riêng",
         Credit => "Lượt của gói",
         Offline => "Bộ gợi ý cục bộ (không dùng AI)",
+        KeyUnreadable => "Key riêng không đọc được",
         _ => source
     };
 }
@@ -65,7 +68,7 @@ public class ParentAiViewModel
     // A saved key that can no longer be decrypted (the server's data-protection keys changed); the parent enters it again.
     public bool KeyUnreadable { get; init; }
     public int Credits { get; init; }
-    // Packs are sold only when the system has its own AI key to spend them on.
+    // Packs are sold only when the system has its own AI key to spend them on and the checkout is switched on.
     public bool SellingOpen { get; init; }
     public IReadOnlyList<AiOrderRow> Orders { get; init; } = [];
     public IReadOnlyList<AiUsageRow> Usage { get; init; } = [];

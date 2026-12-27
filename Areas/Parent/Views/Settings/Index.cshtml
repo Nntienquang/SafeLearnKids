@@ -5,7 +5,7 @@
     ViewData["Nav"] = "settings";
     ViewData["Crumb"] = Html.Raw("Phụ huynh · Tài khoản");
     ViewData["Heading"] = "Cài đặt";
-    ViewData["Sub"] = "Hồ sơ phụ huynh, giao diện, thông báo và lịch sử đăng nhập (US-50, US-51).";
+    ViewData["Sub"] = "Hồ sơ phụ huynh, giao diện, thông báo và lịch sử đăng nhập.";
 
     var fullName = User.FindFirst("FullName")?.Value;
     if (string.IsNullOrWhiteSpace(fullName))
@@ -62,7 +62,7 @@
             @foreach (var login in Model.Logins)
             {
                 <tr>
-                    <td>@login.At.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>@login.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</td>
                     <td><span class="chip @(login.Succeeded ? "t-g" : "t-r")">@(login.Succeeded ? "Thành công" : "Thất bại" + (login.Reason is null ? "" : " · " + login.Reason))</span></td>
                     <td class="muted">@login.Ip</td>
                     <td class="muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="@login.Agent">@login.Agent</td>

@@ -5,7 +5,7 @@
     ViewData["Nav"] = "home";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Tổng quan""");
     ViewData["Heading"] = """Tổng quan quản trị""";
-    ViewData["Sub"] = """Người dùng, việc học và việc cần kiểm duyệt (US-48).""";
+    ViewData["Sub"] = """Người dùng, việc học và việc cần kiểm duyệt.""";
     var maxMinutes = Math.Max(1, Model.Trend.Max(day => day.Minutes));
     (string Label, int Count, string Link, string Icon, string Tone)[] todo =
     [

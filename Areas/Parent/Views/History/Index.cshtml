@@ -5,7 +5,7 @@
     ViewData["Nav"] = "history";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Giám sát""");
     ViewData["Heading"] = """Lịch sử học""";
-    ViewData["Sub"] = """Bé đã học gì, bao lâu, tìm gì và báo cáo nội dung nào (US-29, US-33).""";
+    ViewData["Sub"] = """Bé đã học gì, bao lâu, tìm gì và báo cáo nội dung nào.""";
     var maxMinutes = Math.Max(1, Model.Days.Max(day => day.Minutes));
 }
 @section Actions {
@@ -30,7 +30,7 @@
                     {
                         <tr>
                             <td><div class="b">@row.Title</div><div class="muted" style="font-size:12.5px">@row.Subject</div></td>
-                            <td class="muted">@row.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                            <td class="muted">@row.UpdatedAt.ToFamilyTime().ToString("dd/MM HH:mm")</td>
                             <td class="b">@row.WatchMinutes phút</td>
                             <td><span class="chip @(row.Status == "Completed" ? "t-g" : "t-b")">@(row.Status == "Completed" ? "Hoàn thành" : $"Đang học {row.Percent}%")</span></td>
                         </tr>
@@ -50,7 +50,7 @@
                 <a class="sl-row" style="gap:10px;padding:10px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;flex-wrap:wrap" asp-action="Result" asp-route-id="@attempt.Id">
                     <div class="grow" style="min-width:180px">
                         <div class="b">@attempt.Quiz</div>
-                        <div class="muted" style="font-size:12.5px">@attempt.Lesson · @attempt.SubmittedAt.ToLocalTime().ToString("dd/MM HH:mm") · @attempt.Correct/@attempt.Total câu đúng@(attempt.Assigned ? " · ba mẹ giao" : "")@(attempt.Late ? " · nộp muộn" : "")</div>
+                        <div class="muted" style="font-size:12.5px">@attempt.Lesson · @attempt.SubmittedAt.ToFamilyTime().ToString("dd/MM HH:mm") · @attempt.Correct/@attempt.Total câu đúng@(attempt.Assigned ? " · ba mẹ giao" : "")@(attempt.Late ? " · nộp muộn" : "")</div>
                     </div>
                     <span class="chip @(attempt.Passed == true ? "t-g" : "t-a")">@((attempt.Score ?? 0).ToString("0.#"))% · @(attempt.Passed == true ? "Đạt" : "Chưa đạt")</span>
                     <i class="ic ic-chevr" aria-hidden="true"></i>
@@ -68,7 +68,7 @@
             {
                 <div class="sl-row" style="gap:10px;padding:8px 0;border-top:1px solid var(--line)">
                     <span class="grow">"@search.Query"</span>
-                    <span class="muted" style="font-size:12.5px">@search.At.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                    <span class="muted" style="font-size:12.5px">@search.At.ToFamilyTime().ToString("dd/MM HH:mm")</span>
                     <span class="chip @(search.Blocked ? "t-r" : "t-n")">@(search.Blocked ? "Từ khóa bị chặn" : $"{search.Results} kết quả")</span>
                 </div>
             }
@@ -97,7 +97,7 @@
             {
                 <div style="padding:10px 0;border-top:1px solid var(--line)">
                     <div class="sl-row" style="gap:8px"><span class="b grow">@report.Target</span><span class="chip @ReportStatus.Tone(report.Status)">@ReportStatus.Label(report.Status)</span></div>
-                    <div class="muted" style="font-size:12.5px">@ReportStatus.Reason(report.Reason)@(report.Comment is null ? "" : " · \"" + report.Comment + "\"") · @report.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</div>
+                    <div class="muted" style="font-size:12.5px">@ReportStatus.Reason(report.Reason)@(report.Comment is null ? "" : " · \"" + report.Comment + "\"") · @report.CreatedAt.ToFamilyTime().ToString("dd/MM HH:mm")</div>
                     @if (report.Resolution is not null)
                     {
                         <div style="font-size:12.5px;margin-top:4px">Quản trị viên: @report.Resolution</div>

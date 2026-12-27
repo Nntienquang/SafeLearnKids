@@ -54,9 +54,11 @@ public class UsersController(
     }
 
     [HttpGet("admin-users/export")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     public async Task<IActionResult> Export(string? q, string? status, string? role, CancellationToken cancellationToken)
     {
-        var matches = await Filter(q, status, role).OrderByDescending(user => user.CreatedAt).ToListAsync(cancellationToken);
+        // A bounded export, like the other CSV exports (BUG-052).
+        var matches = await Filter(q, status, role).OrderByDescending(user => user.CreatedAt).Take(5000).ToListAsync(cancellationToken);
         var csv = new StringBuilder("Họ tên,Email,Vai trò,Số bé,Tham gia,Đăng nhập gần nhất,Trạng thái\r\n");
         foreach (var row in await ToRowsAsync(matches, cancellationToken))
         {
@@ -182,9 +184,13 @@ public class UsersController(
         // Children's learning data follows the parent privacy flow, not an admin click.
         if (business is not null && await business.ChildProfiles.AnyAsync(child => child.ParentId == id || child.UserId == id, cancellationToken))
             return Refuse(id, InUse);
+        // Paid AI orders are payment records: an account that has them is disabled, not deleted (BUG-047).
+        if (business is not null && await business.AiCreditOrders.AnyAsync(order => order.ParentId == id && order.Status == AiOrderStatus.Paid, cancellationToken))
+            return Refuse(id, "Tài khoản có đơn mua lượt AI đã thanh toán nên cần giữ lại. Hãy khóa tài khoản thay vì xóa.");
         var roles = string.Join(", ", await users.GetRolesAsync(user));
         var avatar = user.AvatarUrl;
-        // The foreign key is cleared on delete, but these rows keep the typed email.
+        // The foreign key is cleared on delete, so the account's rows are found now; whatever address was typed
+        // (also one the account had before an email change) is then removed in one set-based update.
         var history = business is null ? [] : await business.LoginHistories.Where(item => item.UserId == id).Select(item => item.Id).ToListAsync(cancellationToken);
         try
         {
@@ -197,7 +203,12 @@ public class UsersController(
             return Refuse(id, InUse);
         }
         avatars.Delete(avatar);
-        if (business is not null) await business.LoginHistories.Where(item => history.Contains(item.Id)).ExecuteDeleteAsync(cancellationToken);
+        // The sign-in history stays for security review (time, address, result); only the typed email, which is the
+        // person's data, is removed (BUG-047).
+        // One set-based update, no rows loaded (BUG-052).
+        if (business is not null && history.Count > 0)
+            await business.LoginHistories.Where(item => history.Contains(item.Id))
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.UserNameTried, "(tài khoản đã xóa)"), cancellationToken);
         await activity.AdminActionAsync(ActorId, "DeleteUser", id, roles);
         TempData["Info"] = "Đã xóa tài khoản.";
         return RedirectToAction(nameof(Index));
@@ -369,11 +380,7 @@ public class UsersController(
     }
 
     // Names come from the sign-up form; spreadsheets must not run them as formulas.
-    private static string CsvCell(string value)
-    {
-        if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
+    private static string CsvCell(string value) => Services.Csv.Cell(value);
 
     private async Task<IActionResult> FinishAsync(string id, IdentityResult result, string action, string message, string? detail = null)
     {

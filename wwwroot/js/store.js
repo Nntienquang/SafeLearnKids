@@ -43,7 +43,7 @@ var BADGES=[
 ];
 function now(){return new Date().toISOString();}
 function seed(){return {
- v:1,theme:'light',session:null,kidsChild:null,pin:'1234',
+ v:1,theme:'light',session:null,kidsChild:null,
  accounts:[],
  lock:{},
  children:[
@@ -62,12 +62,18 @@ function seed(){return {
 var state=null;
 function load(){try{var r=localStorage.getItem(KEY);state=r?JSON.parse(r):seed();}catch(e){state=seed();}if(!state||state.v!==1)state=seed();}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
+/* A family's data in this browser belongs to the account that wrote it. Signing out, or any other account signing in
+   (another parent or an admin on a shared computer), starts from clean data with nothing of theirs (BUG-028). */
+function clean(owner){
+  state=seed();state.owner=owner||null;
+  state.children=[];state.assigned={};state.progress={};state.stars={};state.streak={};state.badges={};state.reqs=[];state.notifs=[];state.parentChild=null;
+}
 function bind(){
-  var u=window.SL_USER;if(!u)return;
-  var th=state.theme;
-  if(u.role==='parent'&&state.owner!==u.email){ /* a different parent: start from clean data unless demo account */
-    state=seed();state.theme=th;state.owner=u.email;
-    if(!u.demo){state.children=[];state.assigned={};state.progress={};state.stars={};state.streak={};state.badges={};state.reqs=[];state.notifs=[];state.parentChild=null;}
+  var u=window.SL_USER;
+  if(!u){if(state.owner||(state.children&&state.children.length))clean(null);state.session=null;save();return;}
+  if(state.owner!==u.email){
+    clean(u.email);
+    if(u.demo&&u.role==='parent'){var demo=seed();['children','assigned','progress','stars','streak','badges'].forEach(function(k){state[k]=demo[k];});}
   }
   state.session={email:u.email,name:u.name,role:u.role};save();
 }
@@ -94,7 +100,7 @@ function sync(){
 }
 load();
 // Remove credentials persisted by earlier mock-auth versions. Identity owns all passwords.
-state.accounts=[];state.lock={};if(!window.SL_USER)state.session=null;save();
+state.accounts=[];state.lock={};delete state.pin;save();
 bind();
 subjects();
 sync();

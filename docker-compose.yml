@@ -58,19 +58,30 @@ services:
       Bootstrap__AdminPassword: ${ADMIN_PASSWORD:-}
       YouTube__ApiKey: ${YOUTUBE_API_KEY:-}
       Ai__ApiKey: ${AI_API_KEY:-}
-      # Caddy terminates HTTPS and forwards X-Forwarded-For/Proto; the app is not reachable any other way.
+      # Caddy terminates HTTPS and forwards X-Forwarded-For/Proto. Only addresses of the compose network below may set
+      # those headers (BUG-034). With Cloudflare's proxy (orange cloud) in front of Caddy set PROXY_FORWARD_LIMIT=2.
       Proxy__Enabled: "true"
+      Proxy__KnownNetworks__0: 172.28.0.0/24
+      Proxy__ForwardLimit: ${PROXY_FORWARD_LIMIT:-1}
       Jobs__Enabled: "true"
       DataProtection__KeysPath: /app/App_Data/keys
     volumes:
       - uploads:/app/wwwroot/uploads
       - appdata:/app/App_Data
+    # Caddy waits for an app that answers, and docker restarts one that stops answering (BUG-089).
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && tail -n1 <&3 | grep -q '^ok'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   caddy:
     image: caddy:2
     restart: unless-stopped
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
@@ -81,6 +92,13 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+
+# A fixed subnet, so the app can trust X-Forwarded-* from this network only.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 volumes:
   sqldata:

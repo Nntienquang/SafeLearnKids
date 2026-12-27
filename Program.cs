@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -11,6 +12,8 @@ using SafeLearnKids.Web.Data;
 using SafeLearnKids.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+// Family days and times follow one zone, not the server's (App:TimeZone, default Asia/Ho_Chi_Minh).
+SafeLearnKids.Web.FamilyClock.Use(builder.Configuration["App:TimeZone"]);
 var development = builder.Environment.IsDevelopment();
 var security = builder.Configuration.GetSection("Auth").Get<AccountSecurityOptions>() ?? new();
 builder.Services.AddOptions<AccountSecurityOptions>().Bind(builder.Configuration.GetSection("Auth"))
@@ -143,6 +146,16 @@ builder.Services.AddRateLimiter(options =>
                     PermitLimit = security.RateLimitPermitLimit, Window = TimeSpan.FromSeconds(security.RateLimitWindowSeconds),
                     QueueLimit = 0, AutoReplenishment = true
                 }));
+    // Exports, search and health probe are reads that cost the database: a per-address budget for them too (BUG-052).
+    options.AddPolicy("heavy", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            (context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>()?.Id ?? context.Request.Path.Value ?? "heavy"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = security.RateLimitPermitLimit * 3, Window = TimeSpan.FromSeconds(security.RateLimitWindowSeconds),
+                QueueLimit = 0, AutoReplenishment = true
+            }));
     options.OnRejected = async (context, cancellationToken) =>
     {
         context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
@@ -163,6 +176,14 @@ var keysPath = builder.Configuration["DataProtection:KeysPath"];
 if (string.IsNullOrWhiteSpace(keysPath) && !development) keysPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys");
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SafeLearnKids");
 if (!string.IsNullOrWhiteSpace(keysPath)) dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+// On Linux (Docker) there is no DPAPI, so the key ring would sit on disk as plain XML. With DataProtection:CertificatePath
+// (a .pfx, password in DataProtection:CertificatePassword) the keys are encrypted with that certificate (BUG-073).
+var keyCertificate = builder.Configuration["DataProtection:CertificatePath"];
+if (!string.IsNullOrWhiteSpace(keyCertificate))
+    dataProtection.ProtectKeysWithCertificate(System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(
+        keyCertificate, builder.Configuration["DataProtection:CertificatePassword"]));
+else if (!development && !OperatingSystem.IsWindows())
+    Console.Error.WriteLine("Warning: DataProtection keys are stored unencrypted. Set DataProtection:CertificatePath to encrypt them.");
 // Behind a reverse proxy (IIS out-of-process, Nginx, a cloud load balancer) the client IP and HTTPS scheme come from
 // X-Forwarded-* headers. Trust them only when Proxy:Enabled is set, and only from Proxy:KnownProxies when listed.
 var proxy = builder.Configuration.GetSection("Proxy");
@@ -171,10 +192,17 @@ if (behindProxy)
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-        options.ForwardLimit = 1;
+        // One hop (Caddy) by default; 2 when a CDN such as Cloudflare's proxy sits in front of Caddy, so each visitor
+        // keeps their own address for the rate limits (BUG-034).
+        options.ForwardLimit = Math.Clamp(proxy.GetValue<int?>("ForwardLimit") ?? 1, 1, 5);
         var known = proxy.GetSection("KnownProxies").Get<string[]>() ?? [];
-        if (known.Length > 0)
+        // Proxy:KnownNetworks: CIDR ranges of the proxies, e.g. the compose network. Only they may set X-Forwarded-*.
+        var networks = proxy.GetSection("KnownNetworks").Get<string[]>() ?? [];
+        if (known.Length > 0 || networks.Length > 0)
+        {
             foreach (var address in known) options.KnownProxies.Add(IPAddress.Parse(address));
+            foreach (var network in networks) options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+        }
         else
         {
             // The app must then be reachable only through the proxy (bound to localhost or a private network).
@@ -187,6 +215,9 @@ builder.Services.AddControllersWithViews(options =>
     options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
     // Child mode locks the parent area on the server, not only in the page scripts.
     options.Filters.AddService<ChildModeFilter>();
+    // Text is trimmed before validation, and validation messages are in Vietnamese (BUG-057, BUG-059).
+    options.ModelBinderProviders.Insert(0, new SafeLearnKids.Web.Services.TrimmedStringBinderProvider());
+    SafeLearnKids.Web.Services.VietnameseValidationMetadata.Use(options);
 });
 
 var app = builder.Build();
@@ -206,7 +237,8 @@ app.UseExceptionHandler("/error/500");
 if (!development) app.UseHsts();
 
 app.UseStatusCodePagesWithReExecute("/error/{0}");
-if (!development) app.UseHttpsRedirection();
+// The container health probe calls /healthz over plain HTTP inside the compose network: no redirect for it (BUG-089).
+if (!development) app.UseWhen(context => !context.Request.Path.StartsWithSegments("/healthz"), branch => branch.UseHttpsRedirection());
 app.Use(async (context, next) =>
 {
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -214,7 +246,19 @@ app.Use(async (context, next) =>
     // Lesson files may be shown inside our own lesson pages (PDF fallback viewer); every other response refuses framing.
     var lessonFile = context.Request.Path.StartsWithSegments("/uploads/lessons");
     context.Response.Headers.XFrameOptions = lessonFile ? "SAMEORIGIN" : "DENY";
-    context.Response.Headers.ContentSecurityPolicy = (lessonFile ? "frame-ancestors 'self'" : "frame-ancestors 'none'") + "; base-uri 'self'; form-action 'self'; object-src 'none'";
+    // A full policy (BUG-035): only this site, YouTube (player, thumbnails) and Google Fonts. Inline scripts and styles stay
+    // allowed because the pages use them; every other origin is closed, so injected markup cannot load or send anything.
+    // Uploaded files other than PDFs are also sandboxed, so an image opened directly can never run as a page (BUG-031).
+    var upload = context.Request.Path.StartsWithSegments("/uploads");
+    var pdf = upload && context.Request.Path.Value!.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+    context.Response.Headers.ContentSecurityPolicy = (lessonFile ? "frame-ancestors 'self'" : "frame-ancestors 'none'")
+        + "; base-uri 'self'; form-action 'self'; object-src 'none'; default-src 'self'"
+        + "; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com"
+        + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com"
+        + "; img-src 'self' data: blob: https://i.ytimg.com https://*.ytimg.com https://*.ggpht.com"
+        + "; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com"
+        + "; connect-src 'self'; worker-src 'self' blob:; media-src 'self' blob: data:"
+        + (upload && !pdf ? "; sandbox" : "");
     context.Response.OnStarting(() =>
     {
         if (context.User.Identity?.IsAuthenticated == true) context.Response.Headers.CacheControl = "no-store";
@@ -222,14 +266,39 @@ app.Use(async (context, next) =>
     });
     await next();
 });
-// Authentication runs before static files so lesson uploads (including a family's private PDFs) need a signed-in account.
+// Public static files (CSS, JS, images of the site) are served before authentication, so they do not run the
+// security-stamp check against SQL on every request (BUG-052). Uploads stay behind authentication below.
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/uploads"), branch => branch.UseStaticFiles());
+// Authentication runs before the upload files so lesson uploads (including a family's private PDFs) need a signed-in account.
 app.UseAuthentication();
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/uploads/lessons") && context.User.Identity?.IsAuthenticated != true)
+    var path = context.Request.Path;
+    if (path.StartsWithSegments("/uploads"))
     {
-        context.Response.StatusCode = StatusCodes.Status404NotFound;
-        return;
+        // Uploads (lesson files and avatars) are for signed-in accounts only.
+        if (context.User.Identity?.IsAuthenticated != true)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        // A lesson file follows its lesson: an admin sees every file; a family sees its own lessons' files (any status)
+        // and the files of published lessons open to everyone. Drafts and other families' private files stay closed.
+        if (path.StartsWithSegments("/uploads/lessons") && !context.User.IsInRole("Admin")
+            && context.RequestServices.GetService<SafeLearnDbContext>() is { } db)
+        {
+            var url = path.Value!;
+            var parentId = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var allowed = await db.LessonContents.AsNoTracking().AnyAsync(content => content.FileUrl == url
+                && (content.Lesson.OwnerParentId == parentId
+                    || content.Lesson.Status == SafeLearnKids.Web.Models.LessonStatus.Published
+                       && (content.Lesson.OwnerParentId == null || content.Lesson.ShareStatus == LessonAccess.Approved)), context.RequestAborted);
+            if (!allowed)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+        }
     }
     await next();
 });
@@ -245,7 +314,7 @@ app.MapGet("/healthz", async (HttpContext context, CancellationToken cancellatio
     var ready = useInMemory || await db.Database.CanConnectAsync(cancellationToken);
     context.Response.Headers.CacheControl = "no-store";
     return ready ? Results.Text("ok") : Results.Text("unavailable", statusCode: StatusCodes.Status503ServiceUnavailable);
-}).AllowAnonymous();
+}).AllowAnonymous().RequireRateLimiting("heavy");
 
 using (var scope = app.Services.CreateScope())
 {

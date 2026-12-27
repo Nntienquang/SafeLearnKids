@@ -8,6 +8,8 @@ public static class FamilyRules
 {
     public const int MaxLessons = 100;
     public const int MaxQuestions = 30;
+    // Parts in one family lesson (videos, readings, files): enough for any lesson, bounded for storage (BUG-052).
+    public const int MaxContents = 40;
     public const int MaxOpenRequests = 10;
 
     // A family lesson is either a draft or ready for the family's children; Archived hides it once children used it.
@@ -189,4 +191,5 @@ public class CommunityPreviewViewModel
     public int DurationMin { get; init; }
     public IReadOnlyList<LibraryContent> Contents { get; init; } = [];
     public IReadOnlyList<QuestionRow> Questions { get; init; } = [];
+    public string RowVersion { get; init; } = "";
 }

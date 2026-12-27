@@ -47,7 +47,7 @@ public sealed class KidExplainer(IOptions<AiOptions> options, GeminiClient gemin
             logger.LogWarning("Kid explanation failed: {Message}", error.Message);
             return new(null, model, "Chưa gọi được dịch vụ AI. Kiểm tra cấu hình Ai:ApiKey hoặc thử lại.");
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception error) when ((error is HttpRequestException or TaskCanceledException or JsonException) && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Kid explanation failed: {Type}: {Message}", error.GetType().Name, error.Message);
             return new(null, model, "Chưa gọi được dịch vụ AI. Vui lòng thử lại.");

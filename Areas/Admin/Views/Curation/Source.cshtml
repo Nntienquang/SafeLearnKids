@@ -30,14 +30,14 @@
         <dl class="ud-facts">
             <div class="ud-fact"><dt>Video</dt><dd>@source.Videos (@source.PendingVideos chờ duyệt)</dd></div>
             <div class="ud-fact"><dt>Gia đình đang chặn</dt><dd>@Model.FamiliesBlocking</dd></div>
-            <div class="ud-fact"><dt>Đồng bộ gần nhất</dt><dd>@(source.LastSyncedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa")</dd></div>
-            <div class="ud-fact"><dt>Thêm lúc</dt><dd>@Model.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")@(source.SuggestedBy is null ? "" : " · " + source.SuggestedBy)</dd></div>
+            <div class="ud-fact"><dt>Đồng bộ gần nhất</dt><dd>@(source.LastSyncedAt?.ToFamilyTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa")</dd></div>
+            <div class="ud-fact"><dt>Thêm lúc</dt><dd>@Model.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy")@(source.SuggestedBy is null ? "" : " · " + source.SuggestedBy)</dd></div>
         </dl>
         @if (source.SyncRequestedAt is { } asked && DateTime.UtcNow - asked < SourceSyncQueue.Stale)
         {
             // The worker runs in the background; the page reloads itself until the mark is cleared.
             <div class="banner t-b" role="status" style="margin-top:12px;font-size:13px" data-auto-refresh="4000" data-syncing>
-                <i class="ic ic-refresh"></i>Đang đồng bộ video (bắt đầu lúc @asked.ToLocalTime().ToString("HH:mm:ss")). Trang sẽ tự cập nhật khi xong.
+                <i class="ic ic-refresh"></i>Đang đồng bộ video (bắt đầu lúc @asked.ToFamilyTime().ToString("HH:mm:ss")). Trang sẽ tự cập nhật khi xong.
             </div>
         }
         else if (source.LastSyncError is not null)
@@ -53,6 +53,7 @@
             <div class="muted" style="margin-top:12px;font-size:13px">Ghi chú duyệt: @Model.ReviewNote@(Model.ReviewedBy is null ? "" : " · " + Model.ReviewedBy)</div>
         }
         <form asp-action="Edit" asp-route-id="@source.Id" method="post" style="margin-top:16px;display:flex;flex-direction:column;gap:10px">
+            <input type="hidden" name="seenName" value="@source.Name" /><input type="hidden" name="seenDescription" value="@Model.Description" />
             <label class="lab" for="source-name">Tên nguồn</label>
             <input class="inp" id="source-name" name="name" value="@source.Name" maxlength="150" required />
             <label class="lab" for="source-description">Mô tả</label>
@@ -66,7 +67,7 @@
             @if (source.Status is SourceStatus.Suggested or SourceStatus.Suspended or SourceStatus.Rejected)
             {
                 <form asp-action="SetStatus" asp-route-id="@source.Id" method="post" style="margin-bottom:10px">
-                    <input type="hidden" name="to" value="@SourceStatus.Approved" />
+                    <input type="hidden" name="to" value="@SourceStatus.Approved" /><input type="hidden" name="from" value="@source.Status" />
                     <button class="sl-btn sl-btn-p sl-btn-block" type="submit">Duyệt nguồn</button>
                 </form>
             }
@@ -74,7 +75,7 @@
             {
                 var to = source.Status == SourceStatus.Approved ? SourceStatus.Suspended : SourceStatus.Rejected;
                 <form asp-action="SetStatus" asp-route-id="@source.Id" method="post" style="display:flex;flex-direction:column;gap:8px">
-                    <input type="hidden" name="to" value="@to" />
+                    <input type="hidden" name="to" value="@to" /><input type="hidden" name="from" value="@source.Status" />
                     <label class="lab" for="decision-note">Lý do @(to == SourceStatus.Suspended ? "tạm ngưng" : "từ chối")</label>
                     <textarea class="inp ta" id="decision-note" name="note" rows="2" maxlength="500" required></textarea>
                     <button class="sl-btn sl-btn-d sl-btn-block" type="submit">@(to == SourceStatus.Suspended ? "Tạm ngưng nguồn" : "Từ chối nguồn")</button>
@@ -93,7 +94,7 @@
             {
                 <div class="sl-row" style="gap:10px;margin:6px 0"><div class="bar grow"><i style="width:@(latest.Score)%;background:@(latest.Score >= SourceAssessor.ApproveAt ? "var(--green)" : latest.Score < SourceAssessor.RejectBelow ? "var(--rose)" : "var(--sun)")"></i></div><span class="b">@latest.Score.ToString("0")/100</span></div>
                 <div style="white-space:pre-line;font-size:13.5px;line-height:1.7;color:var(--text-2)">@latest.Summary</div>
-                <div class="muted" style="font-size:12px;margin-top:6px">@latest.ModelName · @latest.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm") · @(latest.Status switch { "Accepted" => "quản trị viên đồng ý", "Dismissed" => "quản trị viên quyết định khác", _ => "chờ quyết định" })@(latest.DecidedBy is null ? "" : " · " + latest.DecidedBy)</div>
+                <div class="muted" style="font-size:12px;margin-top:6px">@latest.ModelName · @latest.CreatedAt.ToFamilyTime().ToString("dd/MM HH:mm") · @(latest.Status switch { "Accepted" => "quản trị viên đồng ý", "Dismissed" => "quản trị viên quyết định khác", _ => "chờ quyết định" })@(latest.DecidedBy is null ? "" : " · " + latest.DecidedBy)</div>
             }
             else
             {

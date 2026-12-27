@@ -41,6 +41,7 @@ public class AiController(ParentAiService ai, AccountActivityLog activity, IServ
     }
 
     [HttpPost("ai-settings/key/delete")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> DeleteKey(CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
@@ -55,9 +56,9 @@ public class AiController(ParentAiService ai, AccountActivityLog activity, IServ
     public async Task<IActionResult> Buy([FromForm] string? plan, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
-        if (!ai.SellingOpen)
+        if (!ai.CheckoutOpen)
         {
-            TempData["Error"] = "Hệ thống chưa bật AI nên tạm chưa bán gói lượt. Bạn có thể dùng key riêng.";
+            TempData["Error"] = "Hệ thống tạm chưa bán gói lượt AI. Bạn có thể dùng key riêng.";
             return RedirectToAction(nameof(Index));
         }
         if (await ParentAiService.OrderAsync(db, ParentId, plan, cancellationToken) is not { } order)
@@ -83,6 +84,8 @@ public class AiController(ParentAiService ai, AccountActivityLog activity, IServ
     public async Task<IActionResult> Pay(int id, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // The checkout is simulated: with it switched off nothing can be paid, so no credits are given away.
+        if (!ai.CheckoutOpen) return NotFound();
         var order = await db.AiCreditOrders.AsNoTracking().Where(item => item.Id == id && item.ParentId == ParentId)
             .Select(item => new { item.Credits, item.AmountVnd, item.PlanCode }).FirstOrDefaultAsync(cancellationToken);
         if (order is null) return NotFound();
@@ -99,6 +102,7 @@ public class AiController(ParentAiService ai, AccountActivityLog activity, IServ
     }
 
     [HttpPost("ai-settings/checkout/{id:int}/cancel")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> Cancel(int id, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");

@@ -16,8 +16,8 @@ public static class WeeklyReportService
     public static async Task<WeekData> ComputeAsync(SafeLearnDbContext db, int kidId, string kidName, DateOnly weekStart, CancellationToken cancellationToken)
     {
         var weekEnd = weekStart.AddDays(7);
-        var from = weekStart.ToDateTime(TimeOnly.MinValue).ToUniversalTime();
-        var to = weekEnd.ToDateTime(TimeOnly.MinValue).ToUniversalTime();
+        var from = FamilyClock.StartUtc(weekStart);
+        var to = FamilyClock.StartUtc(weekEnd);
         var usage = await db.DailyUsages.AsNoTracking().Where(item => item.ChildProfileId == kidId && item.UsageDate >= weekStart && item.UsageDate < weekEnd)
             .ToDictionaryAsync(item => item.UsageDate, item => item.Seconds, cancellationToken);
         var days = Enumerable.Range(0, 7).Select(offset => weekStart.AddDays(offset))
@@ -45,7 +45,8 @@ public static class WeeklyReportService
             ?? rows.Where(row => row.Lessons > 0).OrderByDescending(row => row.Lessons).FirstOrDefault();
         var attention = rows.Where(row => row.AvgQuiz < AttentionScore).OrderBy(row => row.AvgQuiz).FirstOrDefault();
         if (attention is not null && attention == strong) strong = null;
-        var minutes = days.Sum(day => day.Item2);
+        // The week's total from all its seconds: rounding each day down first lost up to 6 minutes a week (BUG-050).
+        var minutes = usage.Values.Sum() / 60;
         decimal? average = attempts.Count == 0 ? null : Math.Round(attempts.Average(item => item.Score), 2);
         var activeDays = days.Count(day => day.Item2 > 0);
         var summary = minutes == 0 && lessons.Count == 0 && attempts.Count == 0

@@ -117,6 +117,8 @@ def checks(url, directory):
         loop(11, f"INSERT dbo.ContentReports(ChildProfileId, LessonId, Reason, Status, CreatedAt) VALUES ({kid}, {first}, N'Wrong', N'Open', DATEADD(minute, @i, SYSUTCDATETIME()));")
         loop(12, "INSERT dbo.LessonActivities(ChildProfileId, LessonId, ProgressPercent, LastPositionSec, WatchSeconds, Status, StartedAt, UpdatedAt) "
                  f"SELECT {kid}, Id, 50, 0, 60, N'Started', SYSUTCDATETIME(), DATEADD(minute, @i, SYSUTCDATETIME()) FROM dbo.Lessons WHERE Title=N'{P} bai ' + RIGHT('0' + CAST(@i AS nvarchar), 2);")
+        # 11 audit rows, so the audit log has a second page on a blank database too (BUG-065).
+        loop(11, f"INSERT dbo.AuditLogs(ActorId, Action, EntityType, EntityId, CreatedAt) VALUES (N'{admin_id}', N'SmokePaging', N'Test', N'{P}', DATEADD(second, @i, SYSUTCDATETIME()));")
         loop(25, f"INSERT dbo.SearchLogs(ChildProfileId, Query, ResultCount, WasBlocked, CreatedAt) VALUES ({kid}, N'{P} tim ' + CAST(@i AS nvarchar), 1, 0, DATEADD(second, @i, SYSUTCDATETIME()));")
         # 11 shared family lessons waiting for review, 11 own lesson requests, 12 from another family.
         loop(11, "INSERT dbo.Lessons(SubjectId, GradeLevelId, Title, LessonType, DurationMin, SortOrder, Status, CreatedById, CreatedAt, UpdatedAt, OwnerParentId, ShareStatus, SharedAt) "
@@ -228,7 +230,7 @@ def main():
                 f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});",
                 *[f"DELETE FROM dbo.{table} WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids}));"
                   for table in ("SearchLogs", "ContentReports", "DailyUsages", "LearningSessions", "Streaks", "SubjectProgresses")],
-                f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+                f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                 f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');", f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';",
                 f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});", f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});",
                 f"DELETE FROM dbo.Users WHERE Email IN ({emails});"):

@@ -65,7 +65,7 @@ public sealed class SourceAssessor(IOptions<AiOptions> options, GeminiClient gem
             logger.LogWarning("Source assessment by AI failed: {Message}", error.Message);
             return WithNote(rules, "Chưa gọi được dịch vụ AI nên đang dùng kết quả bộ quy tắc.");
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception error) when ((error is HttpRequestException or TaskCanceledException or JsonException) && !cancellationToken.IsCancellationRequested)
         {
             // TaskCanceledException here is the HTTP timeout; the provider may still finish and bill the tokens.
             logger.LogWarning("Source assessment by AI failed: {Type}: {Message}", error.GetType().Name, error.Message);
@@ -142,19 +142,22 @@ public sealed class SourceAssessor(IOptions<AiOptions> options, GeminiClient gem
         nêu bằng chứng cụ thể (ví dụ trích tiêu đề). Không bịa nội dung video mà tiêu đề không cho thấy.
         """;
 
+    // Text from YouTube or a parent cannot close the <titles> block and pose as instructions (BUG-064).
+    private static string Plain(string text) => text.ReplaceLineEndings(" ").Replace('<', '‹').Replace('>', '›');
+
     private async Task<CurationSuggestion?> AskAiAsync(ContentSource source, IReadOnlyList<string> titles, CurationSuggestion rules, CancellationToken cancellationToken)
     {
         var model = options.Value.ActiveModel;
         var prompt = $"""
             Nguồn cần đánh giá:
-            - Tên: {source.Name}
+            - Tên: {Plain(source.Name)}
             - Loại: {source.Platform}
             - Liên kết: {source.Url}
-            - Mô tả của người thêm: {source.Description ?? "(không có)"}
+            - Mô tả của người thêm: {(source.Description is null ? "(không có)" : Plain(source.Description))}
 
             Tiêu đề {titles.Count} video gần nhất (dữ liệu lấy từ YouTube):
             <titles>
-            {string.Join("\n", titles.Select(title => "- " + title.ReplaceLineEndings(" ")))}
+            {string.Join("\n", titles.Select(title => "- " + Plain(title)))}
             </titles>
 
             Kết quả của bộ quy tắc tự động ({rules.Score:0}/100):

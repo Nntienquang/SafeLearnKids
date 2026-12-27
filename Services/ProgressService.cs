@@ -117,14 +117,18 @@ public static class ProgressService
         if (paths.Count == 0) return;
         var done = await CompletedLessonsAsync(db, kidId, cancellationToken);
         var pathIds = paths.Select(item => item.PathId).ToList();
-        var items = await db.LearningPathItems.AsNoTracking().Where(item => pathIds.Contains(item.PathId))
+        // A lesson taken out of publication no longer blocks the path: it is skipped like a step that is not there (BUG-043).
+        var items = await db.LearningPathItems.AsNoTracking().Where(item => pathIds.Contains(item.PathId) && item.Lesson.Status == LessonStatus.Published)
             .OrderBy(item => item.SortOrder).ThenBy(item => item.Id).ToListAsync(cancellationToken);
         var now = DateTime.UtcNow;
         foreach (var path in paths)
         {
             var steps = items.Where(item => item.PathId == path.PathId).ToList();
             var current = steps.FirstOrDefault(item => !done.Contains(item.LessonId));
-            var complete = steps.Count > 0 && steps.Where(item => item.IsRequired).All(item => done.Contains(item.LessonId));
+            // Done when every required step is done; a path of optional steps only is done when all of them are, never
+            // before the child has learned anything (BUG-043).
+            var required = steps.Where(item => item.IsRequired).ToList();
+            var complete = steps.Count > 0 && (required.Count > 0 ? required : steps).All(item => done.Contains(item.LessonId));
             path.CurrentItemId = complete ? null : current?.Id;
             if (complete)
             {
@@ -234,8 +238,8 @@ public static class ProgressService
         var goal = await db.LearningGoals.AsNoTracking().FirstOrDefaultAsync(item => item.ChildProfileId == kidId && item.WeekStart == weekStart, cancellationToken);
         var weekEnd = weekStart.AddDays(7);
         // CompletedAt is stored in UTC; the week is in server local time like the rest of study time.
-        var from = weekStart.ToDateTime(TimeOnly.MinValue).ToUniversalTime();
-        var to = weekEnd.ToDateTime(TimeOnly.MinValue).ToUniversalTime();
+        var from = FamilyClock.StartUtc(weekStart);
+        var to = FamilyClock.StartUtc(weekEnd);
         var lessons = await db.LessonActivities.CountAsync(item => item.ChildProfileId == kidId && item.Status == "Completed"
             && item.CompletedAt >= from && item.CompletedAt < to, cancellationToken);
         var seconds = await db.DailyUsages.Where(item => item.ChildProfileId == kidId && item.UsageDate >= weekStart && item.UsageDate < weekEnd)
@@ -248,14 +252,20 @@ public static class ProgressService
     {
         var answers = await db.QuizAttemptAnswers.AsNoTracking()
             .Where(item => item.Attempt.ChildProfileId == kidId && item.Attempt.SubmittedAt != null)
-            .Select(item => new { item.QuestionId, item.QuizId, item.IsCorrect, item.SelectedOptionId, item.AttemptId, item.AnsweredAt })
+            .Select(item => new { item.QuestionId, item.QuizId, item.IsCorrect, item.SelectedOptionId, item.AttemptId, item.AnsweredAt, item.Attempt.SubmittedAt })
             .ToListAsync(cancellationToken);
+        // The latest answer is the one handed in last, not the attempt with the highest id (BUG-044).
         var wrong = answers.GroupBy(item => item.QuestionId)
-            .Select(group => group.OrderByDescending(item => item.AttemptId).First())
+            .Select(group => group.OrderByDescending(item => item.SubmittedAt).ThenByDescending(item => item.AttemptId).First())
             .Where(item => !item.IsCorrect).OrderByDescending(item => item.AnsweredAt).Take(ReviewLimit).ToList();
         if (wrong.Count == 0) return [];
         var ids = wrong.Select(item => item.QuestionId).ToList();
-        var questions = await db.Questions.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Status == QuestionStatus.Published)
+        // Only questions of lessons the family may still open: a community lesson taken down, or one gone back to draft,
+        // stops showing its questions here (BUG-044).
+        var parentId = await db.ChildProfiles.Where(item => item.Id == kidId).Select(item => item.ParentId).FirstOrDefaultAsync(cancellationToken) ?? "";
+        var questions = await db.Questions.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Status == QuestionStatus.Published
+                && item.Lesson.Status == LessonStatus.Published
+                && (item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved || item.Lesson.OwnerParentId == parentId))
             .Select(item => new
             {
                 item.Id, item.Text, item.Explanation, Lesson = item.Lesson.Title, item.LessonId, item.KidExplanation,

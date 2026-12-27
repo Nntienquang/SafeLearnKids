@@ -354,6 +354,8 @@ public class CatalogController(
     public async Task<IActionResult> MoveContent(int id, int contentId, [FromForm] bool up, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // Only the admins' own lessons: a family lesson is edited by its family, never from here.
+        if (!await LessonAccess.Standard(db).AnyAsync(item => item.Id == id, cancellationToken)) return NotFound();
         var items = await db.LessonContents.Where(item => item.LessonId == id).OrderBy(item => item.SortOrder).ThenBy(item => item.Id).ToListAsync(cancellationToken);
         var index = items.FindIndex(item => item.Id == contentId);
         if (index < 0) return NotFound();
@@ -373,14 +375,18 @@ public class CatalogController(
     public async Task<IActionResult> DeleteContent(int id, int contentId, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        var status = await LessonAccess.Standard(db).Where(item => item.Id == id).Select(item => item.Status).FirstOrDefaultAsync(cancellationToken);
+        if (status is null) return NotFound();
+        // Count and delete in one serializable transaction, so two deletes at once cannot empty a published lesson.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         var content = await db.LessonContents.FirstOrDefaultAsync(item => item.Id == contentId && item.LessonId == id, cancellationToken);
         if (content is null) return NotFound();
-        var status = await LessonAccess.Standard(db).Where(item => item.Id == id).Select(item => item.Status).FirstAsync(cancellationToken);
-        if (status == LessonStatus.Published && await db.LessonContents.CountAsync(item => item.LessonId == id, cancellationToken) == 1)
+        if (status == LessonStatus.Published && await db.LessonContents.CountAsync(item => item.LessonId == id, cancellationToken) <= 1)
             return Refuse(id, "Bài đang xuất bản cần ít nhất 1 nội dung. Hãy thêm nội dung khác hoặc đưa bài về nháp trước.");
         db.LessonContents.Remove(content);
         await TouchAsync(db, id, cancellationToken);
         if (!await SaveAsync(db, cancellationToken)) return Refuse(id, SaveFailed);
+        await transaction.CommitAsync(cancellationToken);
         files.Delete(content.FileUrl);
         await activity.ContentActionAsync(ActorId, "Lesson", id, "RemoveLessonContent", LessonKind.ContentLabel(content.ContentKind));
         TempData["Info"] = "Đã xóa nội dung.";
@@ -568,8 +574,9 @@ public class CatalogController(
 
     private static async Task TouchAsync(SafeLearnDbContext db, int id, CancellationToken cancellationToken)
     {
-        var lesson = await LessonAccess.Standard(db).FirstAsync(item => item.Id == id, cancellationToken);
-        lesson.UpdatedAt = DateTime.UtcNow;
+        // A lesson deleted in the meantime: the following save reports it (BUG-049).
+        var lesson = await LessonAccess.Standard(db).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (lesson is not null) lesson.UpdatedAt = DateTime.UtcNow;
     }
 
     private async Task<IActionResult> FinishLessonAsync(SafeLearnDbContext db, Lesson lesson, string action, string message, string? detail, CancellationToken cancellationToken)

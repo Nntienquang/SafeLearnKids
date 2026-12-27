@@ -40,10 +40,30 @@ public static class QuizService
             .Select(link => new QuizQuestionView(link.QuestionId, link.Question.Text, link.Question.QuestionType,
                 link.Question.QuestionOptions.OrderBy(option => option.SortOrder).ThenBy(option => option.Id).Select(option => new QuizOptionView(option.Id, option.Text)).ToList()))
             .ToListAsync(cancellationToken);
+        // An attempt with its own list keeps exactly those questions in that order; questions added later are not shown.
+        if (Shown(await db.QuizAttempts.AsNoTracking().Where(item => item.Id == attemptId).Select(item => item.QuestionIds).FirstOrDefaultAsync(cancellationToken)) is { } shown)
+            return rows.Where(row => shown.Contains(row.Id)).OrderBy(row => shown.IndexOf(row.Id)).ToList();
         if (!shuffle) return rows;
         var random = new Random((int)(attemptId % int.MaxValue));
         return rows.OrderBy(_ => random.Next()).ToList();
     }
+
+    public static List<int>? Shown(string? questionIds) =>
+        string.IsNullOrEmpty(questionIds) ? null
+        : questionIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(text => int.TryParse(text, out var id) ? id : 0).Where(id => id > 0).ToList();
+
+    // Fixes the questions of a new attempt (after it has its id, which seeds the shuffle).
+    public static async Task FixQuestionsAsync(SafeLearnDbContext db, QuizAttempt attempt, bool shuffle, CancellationToken cancellationToken)
+    {
+        var ids = (await QuestionsAsync(db, attempt.QuizId, attempt.Id, shuffle, cancellationToken)).Select(item => item.Id).ToList();
+        attempt.QuestionIds = string.Join(',', ids);
+        if (attempt.QuestionIds.Length > 2000) attempt.QuestionIds = null; // far beyond any quiz; the old rules apply
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    // The limit that applies to an attempt: the one fixed when it started, else (older attempts) the quiz's current one.
+    public static int? LimitFor(QuizAttempt attempt, int? quizLimit) =>
+        attempt.TimeLimitAtStart is { } fixedLimit ? (fixedLimit > 0 ? fixedLimit : null) : quizLimit;
 
     public static int? SecondsLeft(int? limit, DateTime startedAt) =>
         limit is { } seconds ? Math.Max(0, seconds - (int)(DateTime.UtcNow - startedAt).TotalSeconds) : null;
@@ -58,6 +78,8 @@ public static class QuizService
                 link.QuestionId, link.Points,
                 Options = link.Question.QuestionOptions.Select(option => new { option.Id, option.IsCorrect }).ToList()
             }).ToListAsync(cancellationToken);
+        // Only the questions the child was shown count (BUG-037).
+        if (Shown(attempt.QuestionIds) is { } shown) questions = questions.Where(question => shown.Contains(question.QuestionId)).ToList();
         var now = DateTime.UtcNow;
         int earned = 0, total = 0, correct = 0;
         foreach (var question in questions)
@@ -87,7 +109,7 @@ public static class QuizService
     {
         var attempt = await db.QuizAttempts.AsNoTracking().Where(item => item.Id == attemptId && item.SubmittedAt != null).Select(item => new
         {
-            item.Id, item.QuizId, item.Quiz.Title, item.Quiz.LessonId, Lesson = item.Quiz.Lesson.Title, item.Quiz.PassPercent, item.Quiz.TimeLimitSec, item.Quiz.ShuffleQuestions,
+            item.Id, item.QuizId, item.Quiz.Title, item.Quiz.LessonId, Lesson = item.Quiz.Lesson.Title, item.Quiz.PassPercent, TimeLimitSec = item.TimeLimitAtStart != null ? (item.TimeLimitAtStart > 0 ? item.TimeLimitAtStart : null) : item.Quiz.TimeLimitSec, item.Quiz.ShuffleQuestions,
             item.ChildProfileId, Child = item.ChildProfile.DisplayName, item.StartedAt, SubmittedAt = item.SubmittedAt!.Value, item.ScorePercent, item.CorrectCount, item.TotalCount, item.Passed,
             DueDate = item.Assignment != null ? item.Assignment.DueDate : null
         }).FirstOrDefaultAsync(cancellationToken);
@@ -100,7 +122,7 @@ public static class QuizService
         // Same order as the child saw.
         var order = (await QuestionsAsync(db, attempt.QuizId, attempt.Id, attempt.ShuffleQuestions, cancellationToken)).Select(item => item.Id).ToList();
         var sorted = answers.OrderBy(item => order.IndexOf(item.QuestionId) is var index && index >= 0 ? index : int.MaxValue).ToList();
-        var submittedDay = DateOnly.FromDateTime(attempt.SubmittedAt.ToLocalTime());
+        var submittedDay = DateOnly.FromDateTime(attempt.SubmittedAt.ToFamilyTime());
         return new QuizResultViewModel
         {
             AttemptId = attempt.Id,
@@ -126,5 +148,5 @@ public static class QuizService
     }
 
     public static bool Late(DateOnly? due, DateTime? submittedAt) =>
-        due is { } day && submittedAt is { } at && DateOnly.FromDateTime(at.ToLocalTime()) > day;
+        due is { } day && submittedAt is { } at && DateOnly.FromDateTime(at.ToFamilyTime()) > day;
 }

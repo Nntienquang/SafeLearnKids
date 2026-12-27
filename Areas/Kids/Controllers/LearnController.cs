@@ -41,8 +41,11 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
             Response.StatusCode = StatusCodes.Status400BadRequest;
             return View("Picker", await PickerModelAsync(null, $"Ba mẹ cần đồng ý chính sách dữ liệu cho {child.DisplayName} trước khi bé vào học.", cancellationToken));
         }
+        using var gate = await KeyedGate.EnterAsync($"child-pin:{id}", cancellationToken);
         if (child.PinHash is not null)
         {
+            // Re-read under the gate so the failure count is the one the previous try saved.
+            await db.Entry(child).ReloadAsync(cancellationToken);
             if (string.IsNullOrEmpty(pin) && ChildPins.LockedMinutes(child, DateTime.UtcNow) is null)
                 return View("Picker", await PickerModelAsync(id, null, cancellationToken));
             var check = ChildPins.Verify(child, pin);
@@ -82,6 +85,8 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     public async Task<IActionResult> Exit([FromForm] string? pin, [FromForm] string? password, CancellationToken cancellationToken)
     {
         if (await users.GetUserAsync(User) is not { } user) return Challenge();
+        // One try at a time: parallel tries cannot all be checked before the failure count reaches the lock.
+        using var gate = await KeyedGate.EnterAsync($"pin:{user.Id}", cancellationToken);
         var hasPin = (await settings.FindAsync(user.Id, cancellationToken))?.ParentPinHash is not null;
         ParentSettings.PinCheck check;
         if (await settings.LockedMinutesAsync(user.Id, cancellationToken) is { } locked) check = new(false, 0, locked);
@@ -177,18 +182,20 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
             item.Summary, item.Subject.Code, item.Subject.Name, item.Subject.ColorKey, item.Subject.IconKey,
             Note = item.Assignments.Where(link => link.ChildProfileId == kid.Id && (link.Status == AssignmentStatus.Assigned || link.Status == AssignmentStatus.InProgress))
                 .Select(link => link.Note).FirstOrDefault()
-        }).FirstAsync(cancellationToken);
+        }).FirstOrDefaultAsync(cancellationToken);
+        // Removed a moment ago by an admin or the parent (BUG-049).
+        if (lesson is null) return NotFound();
         // A finished lesson opened again plays each video whole, without stopping at its questions.
         var sections = await SectionsAsync(db, id.Value, whole: card.Done, cancellationToken);
         var answers = await AnswersAsync(db, kid, sections, cancellationToken);
-        if (!card.Done && CatchUp(activity, sections, answers)) await db.SaveChangesAsync(cancellationToken);
+        if (!card.Done && (CatchUp(activity, sections, answers) | Rescale(activity, sections.Count))) await db.SaveChangesAsync(cancellationToken);
         return View(new KidLessonViewModel
         {
             Lesson = card,
             Summary = lesson.Summary,
             Look = SubjectCatalog.Look(lesson.Code, lesson.Name, lesson.ColorKey, lesson.IconKey, true),
             Sections = sections,
-            SectionsDone = card.Done ? sections.Count : Math.Min(sections.Count, (int)Math.Round(activity.ProgressPercent * sections.Count / 100.0)),
+            SectionsDone = card.Done ? sections.Count : Math.Min(sections.Count, Done(activity, sections.Count)),
             AssignmentNote = lesson.Note,
             Quizzes = await QuizService.Cards(QuizService.Playable(db, kid).Where(quiz => quiz.LessonId == id), kid.Id).ToListAsync(cancellationToken),
             CheckpointAnswers = answers
@@ -202,6 +209,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
         if (await GateAsync(db, kid, cancellationToken) is { } stop) return stop;
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var activity = await StartAsync(db, kid, id, cancellationToken);
         // The server counts the sections itself, so a tampered form cannot skip ahead.
         var sections = await SectionsAsync(db, id, whole: false, cancellationToken);
@@ -230,6 +238,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
         if (await GateAsync(db, kid, cancellationToken) is { } stop) return stop;
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var activity = await StartAsync(db, kid, id, cancellationToken);
         var sections = await SectionsAsync(db, id, whole: false, cancellationToken);
         // A question already answered (another tab, a replayed form) is not asked again: the lesson moves past it.
@@ -263,6 +272,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
         if (await GateAsync(db, kid, cancellationToken) is { } stop) return stop;
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var activity = await StartAsync(db, kid, id, cancellationToken);
         var sections = await SectionsAsync(db, id, whole: false, cancellationToken);
         var answers = await AnswersAsync(db, kid, sections, cancellationToken);
@@ -292,8 +302,11 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
         if (await GateAsync(db, kid, cancellationToken) is { } stop) return stop;
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var activity = await StartAsync(db, kid, id, cancellationToken);
-        if (activity.Status != "Completed" && activity.ProgressPercent < 100 && (await SectionsAsync(db, id, whole: false, cancellationToken)).Count > 0)
+        // Every part the lesson has now must be done: a part added after the child reached the end is learned first (BUG-042).
+        var parts = activity.Status == "Completed" ? 0 : (await SectionsAsync(db, id, whole: false, cancellationToken)).Count;
+        if (activity.Status != "Completed" && parts > 0 && Done(activity, parts) < parts)
         {
             TempData["Kid"] = "Con học hết các phần rồi mới bấm hoàn thành nhé.";
             return RedirectToAction(nameof(Lesson), new { id });
@@ -304,6 +317,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         {
             activity.Status = "Completed";
             activity.ProgressPercent = 100;
+            if (parts > 0) activity.PartsCompleted = parts;
             activity.CompletedAt = now;
             activity.UpdatedAt = now;
         }
@@ -348,12 +362,12 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (await KidAsync(cancellationToken) is not { } kid) return Unauthorized();
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
         var activity = await StartAsync(db, kid, id, cancellationToken);
-        // The page reports at most one minute at a time, so a tampered value cannot inflate study time.
-        seconds = Math.Clamp(seconds, 0, StudyTimeService.MaxReportSeconds);
+        // The server decides how much counts (at most a minute, and no more than the real time since the last report).
+        var (breakDue, counted) = await StudyTimeService.AddAsync(db, kid.Id, seconds, cancellationToken);
+        seconds = counted;
         activity.WatchSeconds += seconds;
         activity.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
-        var breakDue = await StudyTimeService.AddAsync(db, kid.Id, seconds, cancellationToken);
         var status = await StudyTimeService.StatusAsync(db, kid.Id, cancellationToken);
         if (!status.Allowed) await StudyTimeService.EndSessionAsync(db, kid.Id, "TimeUp", cancellationToken);
         var badges = seconds > 0 ? await ProgressService.AfterStudyAsync(db, kid.Id, ParentId, kid.Name, cancellationToken) : [];
@@ -372,12 +386,13 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
             TempData["Kid"] = "Con chọn một lý do nhé.";
             return RedirectToAction(nameof(Lesson), new { id });
         }
-        // One open report per child and lesson is enough for the admins to look.
+        // One open report per child and lesson is enough for the admins to look; a double tap waits here (BUG-045).
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         if (!await db.ContentReports.AnyAsync(item => item.ChildProfileId == kid.Id && item.LessonId == id
                 && (item.Status == ReportStatus.Open || item.Status == ReportStatus.InReview), cancellationToken))
         {
             db.ContentReports.Add(new ContentReport { ChildProfileId = kid.Id, LessonId = id, Reason = reason, Comment = comment, Status = ReportStatus.Open, CreatedAt = DateTime.UtcNow });
-            var title = await db.Lessons.Where(item => item.Id == id).Select(item => item.Title).FirstAsync(cancellationToken);
+            var title = await db.Lessons.Where(item => item.Id == id).Select(item => item.Title).FirstOrDefaultAsync(cancellationToken) ?? "Bài học";
             await NotificationWriter.AddAsync(db, User.FindFirstValue(ClaimTypes.NameIdentifier)!, "ContentReport", $"{kid.Name} báo cáo một bài học",
                 $"{title} · {ReportStatus.Reason(reason)}", $"/history?child={kid.Id}", cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
@@ -387,6 +402,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     }
 
     [HttpGet("kids-search")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     // 10 results a page; only the first page is a new search, so turning pages does not fill the parent's search history.
     public async Task<IActionResult> Search(string? q, int page = 1, CancellationToken cancellationToken = default)
     {
@@ -428,13 +444,15 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
             .Select(item => new { item.Id, item.Title, item.LessonId, Lesson = item.Lesson.Title, item.TimeLimitSec, item.ShuffleQuestions, item.PassPercent })
             .FirstOrDefaultAsync(cancellationToken);
         if (quiz is null) return NotFound();
+        // One child, one open attempt: several tabs or reloads at once wait here instead of each opening one (BUG-036).
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var attempt = await db.QuizAttempts.Where(item => item.QuizId == quiz.Id && item.ChildProfileId == kid.Id && item.SubmittedAt == null)
             .OrderByDescending(item => item.StartedAt).FirstOrDefaultAsync(cancellationToken);
-        if (attempt is not null && quiz.TimeLimitSec is { } limit && (DateTime.UtcNow - attempt.StartedAt).TotalSeconds > limit + QuizRules.GraceSeconds)
+        if (attempt is not null && QuizService.LimitFor(attempt, quiz.TimeLimitSec) is { } limit && (DateTime.UtcNow - attempt.StartedAt).TotalSeconds > limit + QuizRules.GraceSeconds)
         {
-            // The clock ran out while the child was away: that attempt is closed with what was answered (nothing).
+            // The clock ran out while the child was away: that attempt is closed with what was answered (nothing). It was
+            // never handed in, so it does not finish an assignment or tell the parent it was done (BUG-036).
             await QuizService.GradeAsync(db, attempt, quiz.PassPercent, new Dictionary<int, int>(), discard: true, cancellationToken);
-            await CompleteAssignmentAsync(db, kid, attempt, quiz.Title, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             attempt = null;
         }
@@ -444,9 +462,10 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
                     && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress))
                 .OrderBy(item => item.AssignedAt).FirstOrDefaultAsync(cancellationToken);
             if (assignment is { Status: AssignmentStatus.Assigned }) assignment.Status = AssignmentStatus.InProgress;
-            attempt = new QuizAttempt { QuizId = quiz.Id, ChildProfileId = kid.Id, AssignmentId = assignment?.Id, StartedAt = DateTime.UtcNow };
+            attempt = new QuizAttempt { QuizId = quiz.Id, ChildProfileId = kid.Id, AssignmentId = assignment?.Id, StartedAt = DateTime.UtcNow, TimeLimitAtStart = quiz.TimeLimitSec ?? 0 };
             db.QuizAttempts.Add(attempt);
             await db.SaveChangesAsync(cancellationToken);
+            await QuizService.FixQuestionsAsync(db, attempt, quiz.ShuffleQuestions, cancellationToken);
         }
         var due = attempt.AssignmentId is { } assignmentId
             ? await db.Assignments.Where(item => item.Id == assignmentId).Select(item => item.DueDate).FirstOrDefaultAsync(cancellationToken) : null;
@@ -457,7 +476,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
             Title = quiz.Title,
             LessonId = quiz.LessonId,
             LessonTitle = quiz.Lesson,
-            SecondsLeft = QuizService.SecondsLeft(quiz.TimeLimitSec, attempt.StartedAt),
+            SecondsLeft = QuizService.SecondsLeft(QuizService.LimitFor(attempt, quiz.TimeLimitSec), attempt.StartedAt),
             DueDate = due,
             Questions = await QuizService.QuestionsAsync(db, quiz.Id, attempt.Id, quiz.ShuffleQuestions, cancellationToken)
         });
@@ -469,16 +488,19 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     {
         if (Db is not { } db) return View("SqlOnly");
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
+        // A double tap on "Nộp bài" sends two posts: the second waits and finds the attempt handed in (BUG-045).
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var attempt = await db.QuizAttempts.FirstOrDefaultAsync(item => item.Id == attemptId && item.ChildProfileId == kid.Id, cancellationToken);
         if (attempt is null) return NotFound();
         if (attempt.SubmittedAt is not null) return RedirectToAction(nameof(Result), new { id = attemptId });
-        var quiz = await db.Quizzes.AsNoTracking().Where(item => item.Id == attempt.QuizId).Select(item => new { item.Title, item.PassPercent, item.TimeLimitSec }).FirstAsync(cancellationToken);
+        var quiz = await db.Quizzes.AsNoTracking().Where(item => item.Id == attempt.QuizId).Select(item => new { item.Title, item.PassPercent, item.TimeLimitSec }).FirstOrDefaultAsync(cancellationToken);
+        if (quiz is null) return NotFound();
         // Answers arrive as q{questionId}=optionId; GradeAsync ignores options that do not belong to the question.
         var chosen = new Dictionary<int, int>();
         foreach (var (key, value) in Request.Form)
             if (key.Length > 1 && key[0] == 'q' && int.TryParse(key.AsSpan(1), out var questionId) && int.TryParse(value.ToString(), out var optionId))
                 chosen[questionId] = optionId;
-        var late = quiz.TimeLimitSec is { } limit && (DateTime.UtcNow - attempt.StartedAt).TotalSeconds > limit + QuizRules.GraceSeconds;
+        var late = QuizService.LimitFor(attempt, quiz.TimeLimitSec) is { } limit && (DateTime.UtcNow - attempt.StartedAt).TotalSeconds > limit + QuizRules.GraceSeconds;
         await QuizService.GradeAsync(db, attempt, quiz.PassPercent, chosen, discard: late, cancellationToken);
         await CompleteAssignmentAsync(db, kid, attempt, quiz.Title, cancellationToken);
         try
@@ -501,8 +523,8 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (Db is not { } db) return NoContent();
         if (await KidAsync(cancellationToken) is not { } kid) return Unauthorized();
         if (!await db.QuizAttempts.AnyAsync(item => item.Id == attemptId && item.ChildProfileId == kid.Id && item.SubmittedAt == null, cancellationToken)) return NotFound();
-        seconds = Math.Clamp(seconds, 0, StudyTimeService.MaxReportSeconds);
-        var breakDue = await StudyTimeService.AddAsync(db, kid.Id, seconds, cancellationToken);
+        var (breakDue, counted) = await StudyTimeService.AddAsync(db, kid.Id, seconds, cancellationToken);
+        seconds = counted;
         var status = await StudyTimeService.StatusAsync(db, kid.Id, cancellationToken);
         if (!status.Allowed) await StudyTimeService.EndSessionAsync(db, kid.Id, "TimeUp", cancellationToken);
         var badges = seconds > 0 ? await ProgressService.AfterStudyAsync(db, kid.Id, ParentId, kid.Name, cancellationToken) : [];
@@ -552,6 +574,8 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     {
         if (Db is not { } db) return View("SqlOnly");
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
+        // One request at a time per child, so a burst of taps cannot pass "one pending, three a day" together.
+        using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
         var today = StudyTimeService.Today;
         var status = await StudyTimeService.StatusAsync(db, kid.Id, cancellationToken);
         reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
@@ -561,6 +585,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
             : reason is { Length: > 200 } ? "Lời nhắn hơi dài, con viết ngắn lại nhé."
             // Extra minutes only help once today's minutes are used up; outside the study window they would not.
             : status.RemainingSeconds > 0 ? "Bây giờ chưa cần xin thêm giờ."
+            : status.OutsideWindow ? "Bây giờ ngoài giờ học, thêm phút cũng chưa học được. Con đợi tới giờ học nhé."
             : asked.Contains(RequestStatus.Pending) ? "Con đã gửi rồi, đợi ba mẹ trả lời nhé."
             : asked.Count >= MaxRequestsPerDay ? "Hôm nay con đã xin đủ số lần rồi. Mai học tiếp nhé." : null;
         if (problem is null)
@@ -767,17 +792,44 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     private static int? CurrentIndex(LessonActivity activity, int sections)
     {
         if (activity.Status == "Completed" || sections == 0) return null;
-        var done = (int)Math.Round(activity.ProgressPercent * sections / 100.0);
+        var done = Done(activity, sections);
         return done < sections ? done : null;
     }
 
-    // Progress only moves forward, one part per step. Stored percentages are rounded (1 of 3 parts = 33), so round back to whole parts.
+    // Parts were added or removed since the last step: the percentage parents see follows the lesson as it is now.
+    private static bool Rescale(LessonActivity activity, int sections)
+    {
+        if (activity.PartsCompleted is not { } done || sections <= 0) return false;
+        var percent = Percent(done, sections);
+        if (percent == activity.ProgressPercent) return false;
+        activity.ProgressPercent = percent;
+        return true;
+    }
+
+    // Parts finished: the stored count, or for older rows the count read back from the percentage.
+    private static int Done(LessonActivity activity, int sections) =>
+        Math.Clamp(activity.PartsCompleted ?? PartsDone(activity.ProgressPercent, sections), 0, Math.Max(0, sections));
+
+    // Stored percentages are rounded (1 of 3 parts = 33), so round back to whole parts. Halves round up, not to even,
+    // so the same percentage always means the same part (BUG-042).
+    private static int PartsDone(int percent, int sections) => (int)Math.Round(percent * sections / 100.0, MidpointRounding.AwayFromZero);
+
+    // Progress only moves forward, one part per step. The stored percentage is the smallest one that reads back as the
+    // new part, so a long lesson (more parts than percent steps) still moves on instead of sticking (BUG-042).
+    // The percentage is only for display (parents' pages, cards): 100 means every part the lesson has now is done,
+    // otherwise it stays below 100 so an unfinished lesson never looks finished.
     private static void Advance(LessonActivity activity, int sections)
     {
-        var done = Math.Min(sections, (int)Math.Round(activity.ProgressPercent * sections / 100.0) + 1);
-        activity.ProgressPercent = Math.Max(activity.ProgressPercent, Math.Min(100, (int)Math.Round(done * 100.0 / sections)));
+        if (sections <= 0) return;
+        var done = Math.Min(sections, Done(activity, sections) + 1);
+        activity.PartsCompleted = done;
+        activity.ProgressPercent = Percent(done, sections);
         activity.UpdatedAt = DateTime.UtcNow;
     }
+
+    // Rounded as before (2 of 3 = 67), but never 0 once a part is done and never 100 before the last one.
+    private static int Percent(int done, int sections) =>
+        done >= sections ? 100 : Math.Clamp((int)Math.Round(done * 100.0 / sections, MidpointRounding.AwayFromZero), done > 0 ? 1 : 0, 99);
 
     // The first visit records the lesson as started and moves a waiting assignment to in progress.
     private static async Task<LessonActivity> StartAsync(SafeLearnDbContext db, KidInfo kid, int lessonId, CancellationToken cancellationToken)
@@ -794,11 +846,12 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException error)
         {
-            // Two tabs opened the lesson at once; the other request created the row.
+            // Two tabs opened the lesson at once; the other request created the row. Any other failure is not hidden.
             db.ChangeTracker.Clear();
-            activity = await db.LessonActivities.FirstAsync(item => item.ChildProfileId == kid.Id && item.LessonId == lessonId, cancellationToken);
+            activity = await db.LessonActivities.FirstOrDefaultAsync(item => item.ChildProfileId == kid.Id && item.LessonId == lessonId, cancellationToken)
+                ?? throw new InvalidOperationException("The lesson activity could not be saved.", error);
         }
         return activity;
     }

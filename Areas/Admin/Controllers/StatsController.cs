@@ -24,6 +24,7 @@ public class StatsController(IServiceProvider services) : Controller
     }
 
     [HttpGet("admin-stats/export")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     public async Task<IActionResult> Export(int days = 30, CancellationToken cancellationToken = default)
     {
         if (services.GetService<SafeLearnDbContext>() is not { } db) return View("SqlOnly");
@@ -47,13 +48,13 @@ public class StatsController(IServiceProvider services) : Controller
                 lesson.Id, lesson.Title, Subject = lesson.Subject.Name, lesson.GradeLevel.Level,
                 Learners = lesson.LessonActivities.Count(item => item.UpdatedAt >= since),
                 Completed = lesson.LessonActivities.Count(item => item.Status == "Completed" && item.CompletedAt >= since),
-                Seconds = lesson.LessonActivities.Where(item => item.UpdatedAt >= since).Sum(item => (int?)item.WatchSeconds) ?? 0,
+                Seconds = lesson.LessonActivities.Where(item => item.UpdatedAt >= since).Sum(item => (long?)item.WatchSeconds) ?? 0L,
                 Favorites = lesson.Favorites.Count(item => item.FavoritedAt >= since),
                 Reports = lesson.ContentReports.Count(item => item.CreatedAt >= since)
             })
             .OrderByDescending(row => row.Learners).ThenByDescending(row => row.Completed).ThenBy(row => row.Title).Take(take)
             .ToListAsync(cancellationToken))
-            .Select(row => new LessonStatRow(row.Id, row.Title, row.Subject, row.Level, row.Learners, row.Completed, row.Seconds / 60, row.Favorites, row.Reports)).ToList();
+            .Select(row => new LessonStatRow(row.Id, row.Title, row.Subject, row.Level, row.Learners, row.Completed, (int)(row.Seconds / 60), row.Favorites, row.Reports)).ToList();
         var subjects = (await db.Subjects.AsNoTracking().OrderBy(subject => subject.SortOrder)
             .Select(subject => new
             {
@@ -61,9 +62,9 @@ public class StatsController(IServiceProvider services) : Controller
                 Lessons = subject.Lessons.Count(lesson => lesson.Status == LessonStatus.Published && (lesson.OwnerParentId == null || lesson.ShareStatus == LessonAccess.Approved)),
                 Learners = subject.Lessons.Where(lesson => lesson.OwnerParentId == null || lesson.ShareStatus == LessonAccess.Approved).SelectMany(lesson => lesson.LessonActivities).Where(item => item.UpdatedAt >= since).Select(item => item.ChildProfileId).Distinct().Count(),
                 Completed = subject.Lessons.Where(lesson => lesson.OwnerParentId == null || lesson.ShareStatus == LessonAccess.Approved).SelectMany(lesson => lesson.LessonActivities).Count(item => item.Status == "Completed" && item.CompletedAt >= since),
-                Seconds = subject.Lessons.Where(lesson => lesson.OwnerParentId == null || lesson.ShareStatus == LessonAccess.Approved).SelectMany(lesson => lesson.LessonActivities).Where(item => item.UpdatedAt >= since).Sum(item => (int?)item.WatchSeconds) ?? 0
+                Seconds = subject.Lessons.Where(lesson => lesson.OwnerParentId == null || lesson.ShareStatus == LessonAccess.Approved).SelectMany(lesson => lesson.LessonActivities).Where(item => item.UpdatedAt >= since).Sum(item => (long?)item.WatchSeconds) ?? 0L
             }).ToListAsync(cancellationToken))
-            .Select(row => new SubjectStatRow(row.Name, row.Lessons, row.Learners, row.Completed, row.Seconds / 60)).ToList();
+            .Select(row => new SubjectStatRow(row.Name, row.Lessons, row.Learners, row.Completed, (int)(row.Seconds / 60))).ToList();
         var quizzes = (await db.Quizzes.AsNoTracking().Where(quiz => quiz.Lesson.OwnerParentId == null || quiz.Lesson.ShareStatus == LessonAccess.Approved)
             .Select(quiz => new
             {
@@ -105,9 +106,5 @@ public class StatsController(IServiceProvider services) : Controller
     }
 
     // Titles come from admins; spreadsheets must not run them as formulas.
-    private static string Cell(string value)
-    {
-        if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
+    private static string Cell(string value) => Services.Csv.Cell(value);
 }

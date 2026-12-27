@@ -29,9 +29,16 @@ PARENT = f"sql-smoke-learn-parent-{RUN}@example.invalid"
 OTHER = f"sql-smoke-learn-other-{RUN}@example.invalid"
 PASSWORD = f"LearnTest1{RUN}"
 CODE = f"LS{RUN[:8].upper()}"
+VIDEO = f"q{RUN[11:21]}"
 KEY = CODE.lower()
 KEYWORD = f"cam{RUN[:8]}"
 TITLES = {name: f"{name} {RUN[:8]}" for name in ("Alpha", "Beta", "Gamma", "Draft", "Epsilon")}
+
+
+def elapse(seconds):
+    """The server counts no more study time than really passed since the last report: move this family's open sessions back."""
+    sql("UPDATE s SET StartedAt=DATEADD(second, -%d, s.StartedAt), LastHeartbeatAt=DATEADD(second, -%d, s.LastHeartbeatAt) FROM dbo.LearningSessions s JOIN dbo.ChildProfiles c ON c.Id=s.ChildProfileId "
+        f"JOIN dbo.Users u ON u.Id=c.ParentId WHERE u.Email=N'{PARENT}' AND s.EndedAt IS NULL;" % (seconds + 1, seconds + 1))
 
 
 def free_url():
@@ -82,8 +89,12 @@ def seed(owner):
         sql(f"INSERT dbo.LessonContents(LessonId, ContentKind, Title, Body, SortOrder) VALUES ({lesson_id(name)}, N'Reading', N'Doc 1', N'Noi dung {name} phan mot', 1);")
     alpha = lesson_id("Alpha")
     sql(f"INSERT dbo.LessonContents(LessonId, ContentKind, Title, Body, SortOrder) VALUES ({alpha}, N'Reading', N'Doc 2', N'Noi dung Alpha phan hai', 2);")
-    video = sql("SELECT TOP 1 v.Id FROM dbo.SourceVideos v WHERE v.Status=N'Approved' AND v.Platform=N'YouTube' "
-                "AND EXISTS (SELECT 1 FROM dbo.SourceVideoSources l JOIN dbo.ContentSources c ON c.Id=l.SourceId WHERE l.SourceVideoId=v.Id AND c.Status=N'Approved') ORDER BY v.Id;")
+    # Its own approved source and video, so a blank database works too (BUG-065).
+    sql("INSERT dbo.ContentSources(Platform, ExternalId, Name, Url, Status, SuggestedById, CreatedAt) "
+        f"VALUES (N'YouTubeChannel', N'ls-{RUN[:20]}', N'Nguon hoc {RUN[:6]}', N'https://www.youtube.com/channel/UCls{RUN[:20]}', N'Approved', N'{owner}', SYSUTCDATETIME());")
+    sql(f"INSERT dbo.SourceVideos(Platform, VideoId, Title, Status, DurationSec) VALUES (N'YouTube', N'{VIDEO}', N'Video hoc {RUN[:6]}', N'Approved', 120);")
+    video = sql(f"SELECT Id FROM dbo.SourceVideos WHERE VideoId=N'{VIDEO}';")
+    sql(f"INSERT dbo.SourceVideoSources(SourceVideoId, SourceId, DiscoveredAt) SELECT {video}, Id, SYSUTCDATETIME() FROM dbo.ContentSources WHERE ExternalId=N'ls-{RUN[:20]}';")
     sql(f"INSERT dbo.LessonContents(LessonId, ContentKind, Title, SourceVideoId, SortOrder) VALUES ({alpha}, N'Video', N'Video', {video}, 3);")
     sql(f"INSERT dbo.BlockedKeywords(Keyword, CreatedById, CreatedAt) VALUES (N'{KEYWORD}', N'{owner}', SYSUTCDATETIME());")
     return sql(f"SELECT VideoId FROM dbo.SourceVideos WHERE Id={video};")
@@ -158,8 +169,11 @@ def checks(url, directory):
         form(parent, page, f"/kids-lesson/{alpha}/next")
         check(activity(kid, alpha, "ProgressPercent") == "100", "progress never passes 100%")
         form(parent, page, f"/kids-lesson/{alpha}/heartbeat", [("seconds", "500")])
+        elapse(30)
         form(parent, page, f"/kids-lesson/{alpha}/heartbeat", [("seconds", "30")])
         check(activity(kid, alpha, "WatchSeconds") == "90", "study time is added and each report is capped at a minute")
+        form(parent, page, f"/kids-lesson/{alpha}/heartbeat", [("seconds", "60")])
+        check(int(activity(kid, alpha, "WatchSeconds")) <= 93, "BUG-007 a report right after another counts only the real time between them")
         check(form(parent, page, f"/kids-lesson/{alpha}/complete")[0] == 302 and activity(kid, alpha, "Status") == "Completed"
               and activity(kid, alpha, "CompletedAt") != "", "the child completes the lesson")
         check("1/2 bài" in parent.request("/kids-home")[2], "the subject count includes the finished lesson")
@@ -243,8 +257,10 @@ def main():
         for table in ("Assignments", "LessonActivities", "Favorites"):
             sql(f"DELETE FROM dbo.{table} WHERE LessonId IN ({lessons});")
         sql(f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});")
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';")
+        sql(f"DELETE FROM dbo.SourceVideoSources WHERE SourceVideoId IN (SELECT Id FROM dbo.SourceVideos WHERE VideoId=N'{VIDEO}'); "
+            f"DELETE FROM dbo.SourceVideos WHERE VideoId=N'{VIDEO}'; DELETE FROM dbo.ContentSources WHERE ExternalId=N'ls-{RUN[:20]}';")
         sql(f"DELETE FROM dbo.BlockedKeywords WHERE Keyword=N'{KEYWORD}';")
         sql(f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});")
         sql(f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});")

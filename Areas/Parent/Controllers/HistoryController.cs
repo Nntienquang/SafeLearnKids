@@ -69,6 +69,7 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
     }
 
     [HttpGet("history/export")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     public async Task<IActionResult> Export(int child, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
@@ -79,7 +80,7 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
             csv.AppendJoin(',', new[]
             {
                 row.Title, row.Subject, row.Status == "Completed" ? "Hoàn thành" : "Đang học", row.Percent.ToString(), row.WatchMinutes.ToString(),
-                row.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), row.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                row.StartedAt.ToFamilyTime().ToString("yyyy-MM-dd HH:mm"), row.UpdatedAt.ToFamilyTime().ToString("yyyy-MM-dd HH:mm")
             }.Select(Cell)).Append("\r\n");
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
         return File(bytes, "text/csv; charset=utf-8", "lich-su-hoc.csv");
@@ -91,9 +92,5 @@ public class HistoryController(KidContext kids, IServiceProvider services) : Con
             .ToListAsync(cancellationToken);
 
     // Titles come from admins; spreadsheets must not run them as formulas.
-    private static string Cell(string value)
-    {
-        if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
+    private static string Cell(string value) => Services.Csv.Cell(value);
 }

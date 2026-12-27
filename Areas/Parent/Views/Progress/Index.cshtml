@@ -5,7 +5,7 @@
     ViewData["Nav"] = "progress";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Giám sát""");
     ViewData["Heading"] = """Tiến độ và lộ trình""";
-    ViewData["Sub"] = $"Tiến độ từng môn, lộ trình, huy hiệu, chuỗi ngày học và mục tiêu tuần của {Model.Child.Name} (US-41 đến US-46).";
+    ViewData["Sub"] = $"Tiến độ từng môn, lộ trình, huy hiệu, chuỗi ngày học và mục tiêu tuần của {Model.Child.Name}.";
     var week = Model.Week;
     var earned = Model.Badges.Where(badge => badge.Earned).ToList();
     var totalLessons = Model.Subjects.Sum(row => row.Total);
@@ -132,7 +132,7 @@
             {
                 <div class="sl-col" style="gap:4px;padding:10px;border-radius:14px;border:1px solid var(--line);@(badge.Earned ? "" : "opacity:.6")">
                     <span class="b" style="font-size:13.5px"><i class="ic ic-@(badge.Earned ? badge.Icon : "lock")" aria-hidden="true"></i> @badge.Name</span>
-                    <span class="muted" style="font-size:12px">@(badge.Earned ? "Đạt " + badge.AwardedAt!.Value.ToLocalTime().ToString("dd/MM/yyyy") : $"{BadgeCriteria.Goal(badge.CriteriaType, badge.Threshold)} · {Math.Min(badge.Current, badge.Threshold)}/{badge.Threshold}")</span>
+                    <span class="muted" style="font-size:12px">@(badge.Earned ? "Đạt " + badge.AwardedAt!.Value.ToFamilyTime().ToString("dd/MM/yyyy") : $"{BadgeCriteria.Goal(badge.CriteriaType, badge.Threshold)} · {Math.Min(badge.Current, badge.Threshold)}/{badge.Threshold}")</span>
                 </div>
             }
         </div>

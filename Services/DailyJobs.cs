@@ -46,8 +46,9 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
             await MetricsAsync(db, cancellationToken);
             await WeeklyReportsAsync(db, cancellationToken);
         }
-        catch (Exception error) when (error is DbUpdateException or InvalidOperationException or Microsoft.Data.SqlClient.SqlException)
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            // Any failure ends this round only; the worker itself keeps running (BUG-024).
             logger.LogWarning(error, "Daily jobs stopped early; they run again at the next interval.");
         }
     }
@@ -76,8 +77,8 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
 
     public static async Task<SystemMetricsDaily> MetricsForAsync(SafeLearnDbContext db, DateOnly day, CancellationToken cancellationToken)
     {
-        var from = day.ToDateTime(TimeOnly.MinValue).ToUniversalTime();
-        var to = day.AddDays(1).ToDateTime(TimeOnly.MinValue).ToUniversalTime();
+        var from = FamilyClock.StartUtc(day);
+        var to = FamilyClock.StartUtc(day.AddDays(1));
         return new SystemMetricsDaily
         {
             MetricDate = day,
@@ -87,7 +88,9 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
             TotalMinutes = (await db.DailyUsages.Where(item => item.UsageDate == day).SumAsync(item => (long?)item.Seconds, cancellationToken) ?? 0) / 60,
             LessonsCompleted = await db.LessonActivities.CountAsync(item => item.Status == "Completed" && item.CompletedAt >= from && item.CompletedAt < to, cancellationToken),
             // Reports that were open at the end of that day.
-            OpenReports = await db.ContentReports.CountAsync(item => item.CreatedAt < to && (item.ResolvedAt == null || item.ResolvedAt >= to), cancellationToken),
+            // Same reports the dashboard counts: private family lessons are the family's own business (BUG-063).
+            OpenReports = await db.ContentReports.CountAsync(item => item.CreatedAt < to && (item.ResolvedAt == null || item.ResolvedAt >= to)
+                && (item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved), cancellationToken),
             NewSources = await db.ContentSources.CountAsync(item => item.CreatedAt >= from && item.CreatedAt < to, cancellationToken)
         };
     }
@@ -96,7 +99,7 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
     private async Task WeeklyReportsAsync(SafeLearnDbContext db, CancellationToken cancellationToken)
     {
         var weekStart = ProgressService.WeekStart(StudyTimeService.Today).AddDays(-7);
-        var weekEnd = weekStart.AddDays(7).ToDateTime(TimeOnly.MinValue).ToUniversalTime();
+        var weekEnd = FamilyClock.StartUtc(weekStart.AddDays(7));
         var pending = await db.ChildProfiles.AsNoTracking()
             .Where(child => child.IsActive && child.CreatedAt < weekEnd && !child.WeeklyReports.Any(report => report.WeekStart == weekStart))
             .OrderBy(child => child.Id)
@@ -105,24 +108,36 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
                 child.Id, child.DisplayName, child.ParentId, child.Parent.Email, child.Parent.EmailConfirmed,
                 WantsEmail = child.Parent.UserSetting == null || child.Parent.UserSetting.WeeklyEmail
             }).Take(500).ToListAsync(cancellationToken);
+        var mailFull = false;
         foreach (var child in pending)
         {
-            var data = await WeeklyReportService.ComputeAsync(db, child.Id, child.DisplayName, weekStart, cancellationToken);
             try
             {
+                var data = await WeeklyReportService.ComputeAsync(db, child.Id, child.DisplayName, weekStart, cancellationToken);
+                var link = $"/weekly?child={child.Id}&week={weekStart:yyyy-MM-dd}";
+                var emails = !mailFull && child.WantsEmail && child.EmailConfirmed && !string.IsNullOrEmpty(child.Email);
+                // The report, its notification and EmailedAt are one unit: a failure leaves none of them, so the next
+                // round makes the report again with its notice (BUG-024).
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
                 var (report, created) = await WeeklyReportService.SaveAsync(db, child.Id, weekStart, data, cancellationToken);
                 if (!created) continue;
-                var link = $"/weekly?child={child.Id}&week={weekStart:yyyy-MM-dd}";
                 NotificationWriter.Add(db, child.ParentId, "WeeklyReport", $"Báo cáo tuần của {child.DisplayName}", data.Summary, link);
-                if (child.WantsEmail && child.EmailConfirmed && !string.IsNullOrEmpty(child.Email))
-                {
-                    mail.Enqueue(child.Email, $"SafeLearn Kids · Báo cáo tuần {weekStart:dd/MM} của {child.DisplayName}", Email(child.DisplayName, weekStart, data, link));
-                    report.EmailedAt = DateTime.UtcNow;
-                }
+                if (emails) report.EmailedAt = DateTime.UtcNow;
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                // Queued after the commit; a full queue clears EmailedAt so the report shows it was not sent.
+                if (emails && !mail.TryEnqueueBulk(child.Email!, $"SafeLearn Kids · Báo cáo tuần {weekStart:dd/MM} của {child.DisplayName}", Email(child.DisplayName, weekStart, data, link)))
+                {
+                    mailFull = true;
+                    logger.LogWarning("The email queue is full; the remaining weekly reports this round are not emailed.");
+                    await db.WeeklyReports.Where(item => item.Id == report.Id)
+                        .ExecuteUpdateAsync(set => set.SetProperty(item => item.EmailedAt, (DateTime?)null), CancellationToken.None);
+                }
             }
-            catch (DbUpdateException)
+            catch (Exception error) when (error is not OperationCanceledException)
             {
+                // One child's failure does not stop the others.
+                logger.LogWarning("Weekly report for child {ChildId} failed: {Type}", child.Id, error.GetType().Name);
                 db.ChangeTracker.Clear();
             }
         }

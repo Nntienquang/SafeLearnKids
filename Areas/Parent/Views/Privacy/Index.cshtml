@@ -5,7 +5,7 @@
     ViewData["Nav"] = "privacy";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Tài khoản""");
     ViewData["Heading"] = """Dữ liệu và quyền riêng tư""";
-    ViewData["Sub"] = """Ba mẹ kiểm soát dữ liệu của bé: đồng ý hoặc rút đồng ý xử lý dữ liệu (US-10), tải về hoặc yêu cầu xóa (US-52).""";
+    ViewData["Sub"] = """Ba mẹ kiểm soát dữ liệu của bé: đồng ý hoặc rút đồng ý xử lý dữ liệu, tải về hoặc yêu cầu xóa.""";
     var pending = Model.Requests.Where(item => item.Type == "Delete" && item.Status is DataRequestStatus.Pending or DataRequestStatus.Processing).Select(item => item.ChildId).ToHashSet();
 }
 @if (TempData["Info"] is string info)
@@ -30,7 +30,7 @@
                 {
                     <div class="sl-row" style="gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--surface-2)" data-consent="given">
                         <span class="chip t-g"><i class="ic ic-check"></i>Đã đồng ý xử lý dữ liệu</span>
-                        <span class="muted grow" style="font-size:12.5px">Từ @consentedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · Chính sách bản @ChildConsent.Version</span>
+                        <span class="muted grow" style="font-size:12.5px">Từ @consentedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm") · Chính sách bản @ChildConsent.Version</span>
                         <form asp-action="RevokeConsent" asp-route-child="@child.Id" method="post" data-confirm="Rút sự đồng ý cho @child.Name?" data-text="Bé sẽ không vào học được cho tới khi ba mẹ đồng ý lại. Dữ liệu đã có vẫn được giữ cho tới khi ba mẹ yêu cầu xóa." data-ok-label="Rút đồng ý">
                             <button class="sl-btn sl-btn-sm" type="submit">Rút đồng ý</button>
                         </form>
@@ -40,7 +40,7 @@
                 {
                     <form asp-action="Consent" asp-route-child="@child.Id" method="post" class="banner t-a" style="margin-top:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start" data-consent="missing">
                         <div class="b"><i class="ic ic-alert"></i> Chưa có sự đồng ý xử lý dữ liệu: @child.Name chưa vào học được.</div>
-                        <label class="sl-row" style="gap:8px;align-items:flex-start;font-size:13.5px"><input type="checkbox" name="agree" value="true" class="chk" required style="margin-top:3px" /><span>Tôi đồng ý cho SafeLearn Kids xử lý dữ liệu học tập của @child.Name theo <a href="/child-data-policy" target="_blank" rel="noopener">Chính sách dữ liệu trẻ em</a>.</span></label>
+                        <label class="sl-row" style="gap:8px;align-items:flex-start;font-size:13.5px"><input type="checkbox" name="agree" value="true" class="chk" required style="margin-top:3px" /><span>Tôi đồng ý cho SafeLearn Kids xử lý dữ liệu học tập của @child.Name theo <a href="/child-data-policy" target="_blank" rel="noopener noreferrer">Chính sách dữ liệu trẻ em</a>.</span></label>
                         <button class="sl-btn sl-btn-sm sl-btn-p" type="submit">Đồng ý</button>
                     </form>
                 }
@@ -72,7 +72,7 @@
                         <tr>
                             <td>@(request.Type == "Delete" ? "Xóa dữ liệu" : "Tải dữ liệu")</td>
                             <td>@request.ChildName</td>
-                            <td class="muted">@request.RequestedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                            <td class="muted">@request.RequestedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</td>
                             <td><span class="chip @DataRequestStatus.Tone(request.Status)">@DataRequestStatus.Label(request.Status)</span>@if (request.Note is not null) {<div class="muted" style="font-size:12px">@request.Note</div>}</td>
                             <td>
                                 @if (request.Status == DataRequestStatus.Pending)
@@ -111,11 +111,11 @@
                     <span class="grow">@(consent.Type == "Terms" ? "Điều khoản sử dụng" : "Chính sách dữ liệu trẻ em") · bản @consent.Version@(consent.Child is null ? "" : " · " + consent.Child)</span>
                     <span class="chip @(consent.Decision == "Accepted" ? "t-g" : "t-n")">@(consent.Decision == "Accepted" ? "Đã đồng ý" : consent.Decision == "Revoked" ? "Đã rút" : "Từ chối")</span>
                 </div>
-                <div class="muted" style="font-size:12px">@consent.DecidedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                <div class="muted" style="font-size:12px">@consent.DecidedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</div>
             }
             <div class="sl-col" style="gap:8px;margin-top:12px">
-                <a class="sl-btn sl-btn-block" href="/child-data-policy" target="_blank" rel="noopener">Chính sách dữ liệu của trẻ em</a>
-                <a class="sl-btn sl-btn-block" href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a>
+                <a class="sl-btn sl-btn-block" href="/child-data-policy" target="_blank" rel="noopener noreferrer">Chính sách dữ liệu của trẻ em</a>
+                <a class="sl-btn sl-btn-block" href="/terms" target="_blank" rel="noopener noreferrer">Điều khoản sử dụng</a>
             </div>
         </div>
     </div>

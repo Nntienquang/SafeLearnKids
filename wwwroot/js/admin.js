@@ -20,11 +20,21 @@ if(P==='admin-questions-sql'){
 
 /* Forms marked data-confirm: handled for every page in ui.js. */
 
-/* A background sync is running: reload until it is done (the server clears the mark). Stops after ~3 minutes. */
-var refresh=$('[data-auto-refresh]');
-if(refresh){var tries=+(sessionStorage.getItem('sl-refresh')||0);
-  try{if(tries<45){setTimeout(function(){try{sessionStorage.setItem('sl-refresh',String(tries+1));}catch(e){}location.reload();},+refresh.dataset.autoRefresh||5000);}}catch(e){}}
-else{try{sessionStorage.removeItem('sl-refresh');}catch(e){}}
+/* A background sync is running: reload until it is done (the server clears the mark). Stops after ~3 minutes.
+   Storage may be blocked (BUG-071) and the count is per page. The reload waits while the admin is typing, has
+   changed a field, or has a dialog open, so nothing half-written is lost (BUG-072). */
+function store(op,key,value){try{return op==='get'?sessionStorage.getItem(key):op==='set'?sessionStorage.setItem(key,value):sessionStorage.removeItem(key);}catch(e){return null;}}
+var refresh=$('[data-auto-refresh]'),refreshKey='sl-refresh:'+location.pathname+location.search;
+if(refresh){
+  var tries=+(store('get',refreshKey)||0),edited=false;
+  document.addEventListener('input',function(e){if(e.target.closest('form'))edited=true;},true);
+  var busy=function(){var a=document.activeElement;
+    return edited||!!(a&&a.matches&&a.matches('input:not([type=hidden]):not([type=checkbox]):not([type=radio]),textarea,select'))||!!$('.sl-modal.on, dialog[open], [role=dialog]:not([hidden])');};
+  var later=function(){if(tries>=45)return;
+    setTimeout(function(){if(busy()){later();return;}store('set',refreshKey,String(tries+1));location.reload();},+refresh.dataset.autoRefresh||5000);};
+  later();
+}
+else store('remove',refreshKey);
 
 /* Question form: ask AI for a child-friendly draft of "explain it another way". It only fills the box; the admin saves. */
 var draftBtn=$('[data-kid-draft]');
@@ -34,12 +44,13 @@ if(draftBtn){
     if(box.value.trim()&&!confirm('Thay nội dung đang có trong ô bằng bản AI soạn?'))return;
     var data=new FormData();data.append('__RequestVerificationToken',$('input[name=__RequestVerificationToken]',form).value);
     draftBtn.disabled=true;note.textContent='Đang soạn…';
-    fetch(draftBtn.dataset.kidDraft,{method:'POST',body:data,credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
+    fetch(draftBtn.dataset.kidDraft,{method:'POST',body:data,credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(d){
       if(d.error||!d.text){note.textContent=d.error||'Chưa soạn được, hãy thử lại hoặc tự viết.';return;}
-      box.value=d.text;by.value=d.model;note.textContent='Bản nháp của '+d.model+'. Hãy đọc, sửa nếu cần rồi bấm Lưu câu hỏi.';box.focus();
+      box.value=d.text;drafted=d.text;by.value=d.model;note.textContent='Bản nháp của '+d.model+'. Hãy đọc, sửa nếu cần rồi bấm Lưu câu hỏi.';box.focus();
     }).catch(function(){note.textContent='Chưa soạn được, hãy thử lại hoặc tự viết.';}).then(function(){draftBtn.disabled=false;});
   });
-  box.addEventListener('input',function(){if(!box.value.trim())by.value='';});
+  /* Once the admin rewrites the AI draft, the explanation is theirs (BUG-090). */
+  var drafted=null;box.addEventListener('input',function(){if(!box.value.trim()||box.value!==drafted)by.value='';});
 }
 
 /* Video queue: tick several videos, approve or block them at once. The server checks the reason for blocking. */
@@ -64,7 +75,7 @@ if(P==='admin-lesson-sql'){
   if(kind){kind.addEventListener('change',showKind);showKind();}
   /* Grade list: only the grades the chosen subject is offered for (the server checks this too). */
   var grade=$('[data-grade-for]'),subj=grade&&$('#'+grade.dataset.gradeFor);
-  function showGrades(){var opt=subj.options[subj.selectedIndex],ok=opt&&opt.dataset.grades?opt.dataset.grades.split(','):null;
+  function showGrades(){var opt=subj.options[subj.selectedIndex],ok=opt&&opt.dataset.grades!=null?opt.dataset.grades.split(',').filter(Boolean):null;
     $$('option',grade).forEach(function(o){var on=!ok||ok.indexOf(o.value)>-1;o.hidden=!on;o.disabled=!on;});
     var cur=grade.options[grade.selectedIndex];if(cur&&cur.disabled){var first=$$('option',grade).filter(function(o){return !o.disabled;})[0];if(first)grade.value=first.value;}}
   if(grade&&subj){subj.addEventListener('change',showGrades);showGrades();}
