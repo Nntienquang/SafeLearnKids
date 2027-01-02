@@ -114,7 +114,18 @@ public sealed class ChildProfileService(IServiceProvider services)
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            return new(ToRow(id, name, input.Cls, input.BirthYear, chosen.Keys) with { Search = child.AllowSearch }, null);
+            // An assigned lesson stays open outside the child's grade and subjects on purpose; say so when a change leaves
+            // some behind, so the parent can cancel them (NEW-01).
+            var subjectIds = chosen.Values.ToList();
+            var outside = await db.Assignments.CountAsync(item => item.ChildProfileId == id
+                && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress)
+                && (item.Lesson != null && (item.Lesson.GradeLevelId != gradeId || !subjectIds.Contains(item.Lesson.SubjectId))
+                    || item.Quiz != null && (item.Quiz.Lesson.GradeLevelId != gradeId || !subjectIds.Contains(item.Quiz.Lesson.SubjectId))), cancellationToken);
+            return new(ToRow(id, name, input.Cls, input.BirthYear, chosen.Keys) with
+            {
+                Search = child.AllowSearch,
+                Notice = outside == 0 ? null : $"{name} vẫn mở được {outside} bài ba mẹ đã giao ngoài lớp hoặc môn đang chọn. Hủy giao ở trang bài học nếu không muốn."
+            }, null);
         }
         catch (DbUpdateException exception) when (SqlError(exception) is 2601 or 2627)
         {

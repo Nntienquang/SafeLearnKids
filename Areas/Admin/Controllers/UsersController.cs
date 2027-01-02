@@ -21,9 +21,11 @@ public class UsersController(
 {
     private const int PageSize = Paging.PageSize;
     private const string SaveFailed = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
+    private const string ActorChanged = "Tài khoản quản trị của bạn vừa thay đổi nên chưa thực hiện thao tác này.";
     private const string EmailTaken = "Email này đã có tài khoản.";
     private const string EmailUnusable = "Không thể dùng email này cho tài khoản.";
     private const string InUse = "Tài khoản đã có hồ sơ bé hoặc dữ liệu liên quan nên không xóa được. Hãy khóa tài khoản.";
+    private const string AdminGate = "admin-accounts";
     private static readonly string[] ManagedRoles = [DemoSeeder.ParentRole, DemoSeeder.AdminRole];
 
     [HttpGet("admin-users")]
@@ -64,8 +66,8 @@ public class UsersController(
         {
             csv.AppendJoin(',', new[]
             {
-                row.Name, row.Email, string.Join(" ", row.Roles), row.Children.ToString(), row.CreatedAt.ToString("yyyy-MM-dd"),
-                row.LastLoginAt?.ToString("yyyy-MM-dd HH:mm") ?? string.Empty, row.Status
+                row.Name, row.Email, string.Join(" ", row.Roles), row.Children.ToString(), row.CreatedAt.ToFamilyTime().ToString("yyyy-MM-dd"),
+                row.LastLoginAt?.ToFamilyTime().ToString("yyyy-MM-dd HH:mm") ?? string.Empty, row.Status
             }.Select(CsvCell)).Append("\r\n");
         }
         await activity.AdminActionAsync(ActorId, "ExportUsers", null, $"{matches.Count} tài khoản");
@@ -77,13 +79,13 @@ public class UsersController(
     public IActionResult Create() => View("Form", new AdminUserFormViewModel());
 
     [HttpPost("admin-users/new")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> Create(AdminUserFormViewModel model, CancellationToken cancellationToken)
     {
         model.Id = null;
         if (!ManagedRoles.Contains(model.Role)) ModelState.AddModelError(nameof(model.Role), "Vai trò không hợp lệ.");
-        var address = model.Email.Trim();
-        var fullName = model.FullName.Trim();
-        if (fullName.Length < 2) ModelState.AddModelError(nameof(model.FullName), "Họ và tên cần từ 2 đến 100 ký tự.");
+        var (address, fullName) = Clean(model);
+        if (fullName.Length == 1) ModelState.AddModelError(nameof(model.FullName), "Họ và tên cần từ 2 đến 100 ký tự.");
         if (ModelState.IsValid && await users.FindByEmailAsync(address) is not null) ModelState.AddModelError(nameof(model.Email), EmailTaken);
         if (!ModelState.IsValid) return View("Form", model);
 
@@ -121,6 +123,7 @@ public class UsersController(
     }
 
     [HttpPost("admin-users/{id}/edit")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     [RequestSizeLimit(AvatarStorage.MaxRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = AvatarStorage.MaxRequestBytes)]
     public async Task<IActionResult> Edit(string id, AdminUserFormViewModel model, IFormFile? file, bool removeAvatar, CancellationToken cancellationToken)
@@ -130,22 +133,24 @@ public class UsersController(
         model.Id = id;
         model.IsSelf = id == ActorId;
         model.AvatarUrl = user.AvatarUrl;
-        var address = model.Email.Trim();
-        var fullName = model.FullName.Trim();
-        var emailChanged = !string.Equals(address, user.Email, StringComparison.OrdinalIgnoreCase);
+        var (address, fullName) = Clean(model);
+        var emailChanged = address.Length > 0 && !string.Equals(address, user.Email, StringComparison.OrdinalIgnoreCase);
         var profileChanged = emailChanged || fullName != user.FullName;
         if (file is not null && !await avatars.AcceptsAsync(file, cancellationToken)) ModelState.AddModelError(nameof(model.AvatarUrl), AvatarStorage.Rejected);
-        if (fullName.Length < 2) ModelState.AddModelError(nameof(model.FullName), "Họ và tên cần từ 2 đến 100 ký tự.");
+        if (fullName.Length == 1) ModelState.AddModelError(nameof(model.FullName), "Họ và tên cần từ 2 đến 100 ký tự.");
         // Changing it would unconfirm the address and lock the acting admin out.
         if (emailChanged && model.IsSelf) ModelState.AddModelError(nameof(model.Email), "Bạn không thể tự đổi email của mình tại đây.");
         if (ModelState.IsValid && emailChanged && await users.FindByEmailAsync(address) is not null) ModelState.AddModelError(nameof(model.Email), EmailTaken);
         if (!ModelState.IsValid) return View("Form", model);
 
-        user.FullName = fullName;
         IdentityResult result;
         try
         {
-            await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+            // A new address must be confirmed again, which signs the account out: for an admin that counts as losing one.
+            using var gate = await KeyedGate.EnterAsync(AdminGate, cancellationToken);
+            await using var transaction = await BeginAdminChangeAsync();
+            if (emailChanged && !await ActorStillAdminAsync()) return Refuse(id, ActorChanged);
+            user.FullName = fullName;
             result = emailChanged ? await users.SetUserNameAsync(user, address) : await users.UpdateAsync(user);
             // SetEmailAsync clears the confirmation and ends the account's sessions.
             if (result.Succeeded && emailChanged) result = await users.SetEmailAsync(user, address);
@@ -194,7 +199,11 @@ public class UsersController(
         var history = business is null ? [] : await business.LoginHistories.Where(item => item.UserId == id).Select(item => item.Id).ToListAsync(cancellationToken);
         try
         {
+            using var gate = await KeyedGate.EnterAsync(AdminGate, cancellationToken);
+            await using var transaction = await BeginAdminChangeAsync();
+            if (!await ActorStillAdminAsync()) return Refuse(id, ActorChanged);
             if (!(await users.DeleteAsync(user)).Succeeded) return Refuse(id, SaveFailed);
+            if (transaction is not null) await transaction.CommitAsync(CancellationToken.None);
         }
         catch (DbUpdateException)
         {
@@ -261,8 +270,16 @@ public class UsersController(
         if (user is null) return NotFound();
         // An admin can only be locked by another active admin, so one always remains.
         if (id == ActorId) return Refuse(id, "Bạn không thể tự khóa tài khoản của mình.");
-        user.IsActive = false;
-        return await FinishAsync(id, await users.UpdateSecurityStampAsync(user), "LockUser", "Đã khóa tài khoản và kết thúc mọi phiên đăng nhập.");
+        IdentityResult result;
+        using (await KeyedGate.EnterAsync(AdminGate, HttpContext.RequestAborted))
+        await using (var transaction = await BeginAdminChangeAsync())
+        {
+            if (!await ActorStillAdminAsync()) return Refuse(id, ActorChanged);
+            user.IsActive = false;
+            result = await users.UpdateSecurityStampAsync(user);
+            if (result.Succeeded && transaction is not null) await transaction.CommitAsync();
+        }
+        return await FinishAsync(id, result, "LockUser", "Đã khóa tài khoản và kết thúc mọi phiên đăng nhập.");
     }
 
     [HttpPost("admin-users/{id}/unlock")]
@@ -290,18 +307,23 @@ public class UsersController(
         if (current.Contains(role)) return Refuse(id, "Tài khoản đã có vai trò này.");
 
         // Dispose rolls back a partial role swap.
-        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync() : null;
         var result = IdentityResult.Success;
-        foreach (var previous in current)
-            if (result.Succeeded) result = await users.RemoveFromRoleAsync(user, previous);
-        if (result.Succeeded) result = await users.AddToRoleAsync(user, role);
-        // Roles live in the cookie, so sessions holding the old role must end.
-        if (result.Succeeded) result = await users.UpdateSecurityStampAsync(user);
-        if (result.Succeeded && transaction is not null) await transaction.CommitAsync();
+        using (await KeyedGate.EnterAsync(AdminGate, HttpContext.RequestAborted))
+        await using (var transaction = await BeginAdminChangeAsync())
+        {
+            if (!await ActorStillAdminAsync()) return Refuse(id, ActorChanged);
+            foreach (var previous in current)
+                if (result.Succeeded) result = await users.RemoveFromRoleAsync(user, previous);
+            if (result.Succeeded) result = await users.AddToRoleAsync(user, role);
+            // Roles live in the cookie, so sessions holding the old role must end.
+            if (result.Succeeded) result = await users.UpdateSecurityStampAsync(user);
+            if (result.Succeeded && transaction is not null) await transaction.CommitAsync();
+        }
         return await FinishAsync(id, result, "ChangeRole", "Đã đổi vai trò và kết thúc các phiên đăng nhập cũ.", role);
     }
 
     [HttpPost("admin-users/{id}/resend-confirmation")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> ResendConfirmation(string id, CancellationToken cancellationToken)
     {
         var user = await users.FindByIdAsync(id);
@@ -312,6 +334,7 @@ public class UsersController(
     }
 
     [HttpPost("admin-users/{id}/send-reset")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> SendReset(string id, CancellationToken cancellationToken)
     {
         var user = await users.FindByIdAsync(id);
@@ -322,6 +345,42 @@ public class UsersController(
     }
 
     private string ActorId => users.GetUserId(User)!;
+
+    // An empty box is bound as null: the Required messages handle it, so it must not crash before they are shown (FIX-01).
+    private static (string Address, string FullName) Clean(AdminUserFormViewModel model)
+    {
+        model.Email = model.Email?.Trim() ?? string.Empty;
+        model.FullName = model.FullName?.Trim() ?? string.Empty;
+        return (model.Email, model.FullName);
+    }
+
+    // FIX-05: changes that can take an admin away run one at a time (the gate inside this app, the SQL lock across
+    // several instances; the lock ends with the transaction). Inside it the acting admin is read again: they must still
+    // be an active admin, and nobody can change their own account here, so at least one admin always remains.
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginAdminChangeAsync()
+    {
+        if (!db.Database.IsRelational()) return null;
+        var transaction = await db.Database.BeginTransactionAsync();
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "DECLARE @result int; EXEC @result = sp_getapplock @Resource = N'SafeLearnKids.AdminAccounts', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 15000; "
+                + "IF @result < 0 THROW 50002, N'Admin account lock not granted.', 1;");
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
+    private Task<bool> ActorStillAdminAsync()
+    {
+        var (actor, now) = (ActorId, DateTimeOffset.UtcNow);
+        return db.Users.AsNoTracking().AnyAsync(user => user.Id == actor && user.IsActive && user.EmailConfirmed && !(user.LockoutEnd > now)
+            && db.UserRoles.Any(link => link.UserId == actor && db.Roles.Any(role => role.Id == link.RoleId && role.Name == DemoSeeder.AdminRole)));
+    }
 
     private async Task SendAccessEmailAsync(ApplicationUser user, CancellationToken cancellationToken)
     {

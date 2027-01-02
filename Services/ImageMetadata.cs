@@ -21,6 +21,94 @@ public static class ImageMetadata
         }
     }
 
+    private const int MaxSide = 12000;
+    private const long MaxPixels = 60_000_000;
+
+    /// <summary>False for an image that is cut short or broken, which would replace a good one with nothing (FIX-13).
+    /// PNG pixel data is unpacked in full; JPEG and WebP are checked by structure (size, image data, proper end).</summary>
+    public static bool Complete(byte[] bytes)
+    {
+        try
+        {
+            if (bytes.AsSpan().StartsWith<byte>([0xFF, 0xD8, 0xFF])) return JpegComplete(bytes);
+            if (bytes.AsSpan().StartsWith<byte>([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return PngComplete(bytes);
+            return bytes.Length > 12 && bytes.AsSpan().StartsWith("RIFF"u8) && bytes.AsSpan(8, 4).SequenceEqual("WEBP"u8) && WebPComplete(bytes);
+        }
+        catch (Exception error) when (error is ArgumentException or IndexOutOfRangeException or InvalidDataException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private static bool Fits(long width, long height) => width is > 0 and <= MaxSide && height is > 0 and <= MaxSide && width * height <= MaxPixels;
+
+    private static bool JpegComplete(byte[] bytes)
+    {
+        var (at, sized) = (2, false);
+        while (at + 4 <= bytes.Length)
+        {
+            if (bytes[at] != 0xFF) return false;
+            var marker = bytes[at + 1];
+            if (marker == 0xFF) { at++; continue; }
+            if (marker is 0x01 or >= 0xD0 and <= 0xD7) { at += 2; continue; }
+            var length = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at + 2, 2));
+            if (length < 2) return false;
+            // SOF0..SOF15 without DHT, JPG and DAC: height, then width.
+            if (marker is >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC))
+                sized = Fits(BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at + 7, 2)), BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at + 5, 2)));
+            // The image data must be there and reach the end marker; phones may add data after it.
+            if (marker == 0xDA) return sized && bytes.AsSpan(at + 2 + length).LastIndexOf<byte>([0xFF, 0xD9]) > 0;
+            at += 2 + length;
+        }
+        return false;
+    }
+
+    private static bool PngComplete(byte[] bytes)
+    {
+        if (!bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8)) return false;
+        long width = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16, 4)), height = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20, 4));
+        var (depth, channels, interlaced) = (bytes[24], bytes[25] switch { 0 or 3 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 0 }, bytes[28] != 0);
+        if (!Fits(width, height) || channels == 0 || depth is not (1 or 2 or 4 or 8 or 16)) return false;
+        long Size(long w, long h) => w == 0 || h == 0 ? 0 : h * (1 + (w * channels * depth + 7) / 8);
+        // Adam7: seven smaller images, each with its own start and step.
+        (int X, int Y, int StepX, int StepY)[] passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+        var expected = interlaced
+            ? passes.Sum(pass => Size((width - pass.X + pass.StepX - 1) / pass.StepX, (height - pass.Y + pass.StepY - 1) / pass.StepY))
+            : Size(width, height);
+        using var packed = new MemoryStream();
+        var ended = false;
+        for (var at = 8; !ended && at + 12 <= bytes.Length;)
+        {
+            var length = checked((int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(at, 4)));
+            if (at + 12 + (long)length > bytes.Length) return false;
+            var type = bytes.AsSpan(at + 4, 4);
+            if (type.SequenceEqual("IDAT"u8)) packed.Write(bytes, at + 8, length);
+            ended = type.SequenceEqual("IEND"u8);
+            at += 12 + length;
+        }
+        if (!ended || packed.Length == 0) return false;
+        packed.Position = 0;
+        using var pixels = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Decompress);
+        var buffer = new byte[81920];
+        long total = 0;
+        for (int read; total < expected && (read = pixels.Read(buffer, 0, buffer.Length)) > 0;) total += read;
+        return total >= expected;
+    }
+
+    private static bool WebPComplete(byte[] bytes)
+    {
+        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4, 4)) + 8L > bytes.Length) return false;
+        for (var at = 12; at + 8 <= bytes.Length;)
+        {
+            var size = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4, 4)));
+            if (at + 8 + (long)size > bytes.Length) return false;
+            var type = System.Text.Encoding.ASCII.GetString(bytes, at, 4);
+            if (type is "VP8 " or "VP8L" or "ANMF" && size > 10) return true;
+            at += 8 + size + (size & 1);
+        }
+        return false;
+    }
+
     // Keeps JFIF (APP0), the colour profile (APP2) and Adobe (APP14, needed for CMYK); drops EXIF/XMP (APP1), the
     // other APP segments and comments.
     private static byte[]? Jpeg(byte[] bytes)

@@ -9,6 +9,9 @@ function href(l){return '/'+(l.kind==='Quiz'?'kids-quiz':l.kind==='Bài đọc'?
 function thumb(c,ic,w,h){return '<div style="width:'+w+'px;height:'+h+'px;flex:0 0 auto;border-radius:18px;background:linear-gradient(135deg,'+c[0]+','+c[1]+');display:flex;align-items:center;justify-content:center;color:#fff"><i class="ic ic-'+ic+'"></i></div>';}
 function subjStat(c,sj){var ls=S.LESSONS.filter(function(l){return l.subj===sj;});return {d:ls.filter(function(l){return S.prog(c.id,l.id).done;}).length,t:ls.length};}
 /* Minutes left come from the server; the local store is only a fallback for the demo pages. */
+/* Which child this page was made for: the server refuses it once another tab switched to another child (FIX-15). */
+function kidQuery(){return window.SL_KID?'?kid='+encodeURIComponent(window.SL_KID):'';}
+function beat(r){if(r.status===409){location.href='/kids-home';return null;}return r.ok?r.json():null;}
 function left(){var c=kc();return window.SL_KID_LEFT!=null?window.SL_KID_LEFT:c?S.remaining(c):0;}
 function paintTop(){if($('.k-top[data-server]')){/* name is server-rendered; keep the live minutes from the heartbeat */var t=$('.k-top .k-pill.y');if(t&&window.SL_KID_LEFT!=null)t.innerHTML='<i class="ic ic-clock"></i>Còn '+window.SL_KID_LEFT+' phút';return;}var c=kc();if(!c)return;var y=$('.k-top .k-pill.y');if(y)y.innerHTML='<i class="ic ic-clock"></i>Còn '+left()+' phút';
   var p=$('.k-top .k-pill.p');if(p)p.innerHTML='<span class="av av-s" style="background:linear-gradient(135deg,'+c.c[0]+','+c.c[1]+')">'+esc(c.init)+'</span>'+esc(c.name);}
@@ -81,8 +84,8 @@ if(P==='kids-lesson-sql'){
   /* Report visible study time every 30 seconds; the server counts it, caps each report and says when time is up. */
   var beating=false,warned5=false;
   setInterval(function(){if(document.hidden||beating)return;beating=true;var f=new FormData();f.append('seconds','30');
-    fetch('/kids-lesson/'+id+'/heartbeat',{method:'POST',credentials:'same-origin',headers:{'RequestVerificationToken':window.SL_CSRF||''},body:f})
-      .then(function(r){return r.ok?r.json():null;}).then(function(s){beating=false;if(!s)return;window.SL_KID_LEFT=s.left;paintTop();
+    fetch('/kids-lesson/'+id+'/heartbeat'+kidQuery(),{method:'POST',credentials:'same-origin',headers:{'RequestVerificationToken':window.SL_CSRF||''},body:f})
+      .then(beat).then(function(s){beating=false;if(!s)return;window.SL_KID_LEFT=s.left;paintTop();
         if(s.breakDue)UI.toast('Con nghỉ mắt 5 phút rồi học tiếp nhé!');
         if(s.badges&&s.badges.length)UI.toast('Huy hiệu mới: '+s.badges.join(', ')+'!');
         if(!warned5&&s.left>0&&s.left<=5){warned5=true;UI.toast('Còn '+s.left+' phút nữa là hết giờ học nhé!');}
@@ -134,8 +137,8 @@ if(P==='kids-quiz-sql'){
   /* Study time counts on quiz pages too; when today's minutes run out the answers are submitted, not lost. */
   var beating=false,warned5=false;
   setInterval(function(){if(document.hidden||sent||beating)return;beating=true;var f=new FormData();f.append('seconds','30');
-    fetch('/kids-quiz/'+attempt+'/heartbeat',{method:'POST',credentials:'same-origin',headers:{'RequestVerificationToken':window.SL_CSRF||''},body:f})
-      .then(function(r){return r.ok?r.json():null;}).then(function(s){beating=false;if(!s)return;window.SL_KID_LEFT=s.left;paintTop();
+    fetch('/kids-quiz/'+attempt+'/heartbeat'+kidQuery(),{method:'POST',credentials:'same-origin',headers:{'RequestVerificationToken':window.SL_CSRF||''},body:f})
+      .then(beat).then(function(s){beating=false;if(!s)return;window.SL_KID_LEFT=s.left;paintTop();
         if(s.badges&&s.badges.length)UI.toast('Huy hiệu mới: '+s.badges.join(', ')+'!');
         if(!warned5&&s.left>0&&s.left<=5){warned5=true;UI.toast('Còn '+s.left+' phút nữa là hết giờ học nhé!');}
         /* The toast stays readable for a moment before the page leaves. */

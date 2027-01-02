@@ -37,7 +37,7 @@
             <option value="">Mọi thao tác</option>
             @foreach (var item in Model.Actions)
             {
-                <option value="@item" selected="@(Model.Action == item)">@item</option>
+                <option value="@item" selected="@(Model.Action == item)">@AdminLabels.Action(item)</option>
             }
         </select>
     }
@@ -57,7 +57,7 @@
                     <tr>
                         <td class="muted">@row.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm:ss")</td>
                         <td><span class="b">@row.Tried</span>@if (row.User is null) {<div class="muted" style="font-size:12px">không có tài khoản</div>}</td>
-                        <td><span class="chip @(row.Succeeded ? "t-g" : "t-r")">@(row.Succeeded ? "Thành công" : "Thất bại")</span>@if (row.Reason is not null) {<div class="muted" style="font-size:12px">@row.Reason</div>}</td>
+                        <td><span class="chip @(row.Succeeded ? "t-g" : "t-r")">@(row.Succeeded ? "Thành công" : "Thất bại")</span>@if (row.Reason is not null) {<div class="muted" style="font-size:12px">@AdminLabels.LoginReason(row.Reason)</div>}</td>
                         <td class="muted">@row.Ip</td>
                         <td class="muted" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="@row.Agent">@row.Agent</td>
                     </tr>
@@ -73,9 +73,9 @@
                     <tr>
                         <td class="muted">@row.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm:ss")</td>
                         <td>@(row.Actor ?? "hệ thống")</td>
-                        <td><span class="chip t-n">@row.Action</span></td>
-                        <td>@row.EntityType@(row.EntityId is null ? "" : " #" + row.EntityId)</td>
-                        <td style="max-width:360px;overflow-wrap:anywhere">@row.Detail</td>
+                        <td><span class="chip t-n" title="@row.Action">@AdminLabels.Action(row.Action)</span></td>
+                        <td title="@row.EntityType">@AdminLabels.Entity(row.EntityType)@(row.EntityId is null ? "" : " #" + row.EntityId)</td>
+                        <td style="max-width:360px;overflow-wrap:anywhere">@AdminLabels.Detail(row.Action, row.Detail)</td>
                         <td class="muted">@row.Ip</td>
                     </tr>
                 }

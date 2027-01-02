@@ -184,6 +184,7 @@ public class CurationController(
     }
 
     [HttpPost("admin-sources/{id:int}/sync")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> Sync(int id, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
@@ -206,6 +207,7 @@ public class CurationController(
     }
 
     [HttpPost("admin-sources/sync-approved")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("account")]
     public async Task<IActionResult> SyncApproved(CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");

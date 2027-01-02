@@ -33,7 +33,7 @@ INVITED = f"sql-smoke-invited-{RUN}@example.invalid"
 MOVED = f"sql-smoke-moved-{RUN}@example.invalid"
 OTHER = f"sql-smoke-other-{RUN}@example.invalid"
 CHILD = "<img src=x>"
-PNG = bytes.fromhex("89504E470D0A1A0A") + b"\0" * 32
+PNG = bytes.fromhex("89504E470D0A1A0A0000000D4948445200000001000000010802000000907753DE0000000C49444154789C63F8CFC0000003010100C9FE92EF0000000049454E44AE426082")  # 1x1, complete
 
 
 def free_url():

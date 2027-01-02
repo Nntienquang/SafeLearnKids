@@ -61,7 +61,9 @@ a.k-card:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
 }
 @media print{
  .side,.top,.hamb,.toasts,.head .sl-row{display:none!important}
- .app,.app[data-theme="dark"]{background:#fff;--bg:#fff;--surface:#fff;--surface-2:#F4F5FA;--line:#DDE0EC;--text:#111;--text-2:#333;--text-3:#555}.main{padding:0}
+ /* Paper is always light: !important beats the dark palettes, also the automatic one and the kids' one (FIX-11). */
+ html,body{background:#fff!important}
+ .app{min-height:0!important;background:#fff!important;--bg:#fff!important;--surface:#fff!important;--surface-2:#F4F5FA!important;--line:#DDE0EC!important;--text:#111!important;--text-2:#333!important;--text-3:#555!important;--primary-text:#3B33B8!important;--primary-soft:#ECEBFF!important;--teal-text:#0A6F6B!important;--teal-soft:#D9F5F3!important;--sun-text:#7A4B00!important;--sun-soft:#FFF1D2!important;--rose-text:#A3173A!important;--rose-soft:#FFE4EA!important;--green-text:#0B6B4A!important;--green-soft:#D8F4E8!important;--blue-text:#1C4FB0!important;--blue-soft:#E1EDFF!important;--violet-text:#5B33B5!important;--violet-soft:#EFE7FF!important}.main{padding:0}
  *{overflow-wrap:anywhere}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

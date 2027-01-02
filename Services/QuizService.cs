@@ -35,14 +35,16 @@ public static class QuizService
     // so a reload or the result page shows the same order.
     public static async Task<List<QuizQuestionView>> QuestionsAsync(SafeLearnDbContext db, int quizId, long attemptId, bool shuffle, CancellationToken cancellationToken)
     {
-        var rows = await db.QuizQuestions.AsNoTracking().Where(link => link.QuizId == quizId && link.Question.Status == QuestionStatus.Published)
+        // An attempt with its own list keeps exactly those questions in that order, also one withdrawn since (NEW-02);
+        // questions added later are not shown.
+        var shown = Shown(await db.QuizAttempts.AsNoTracking().Where(item => item.Id == attemptId).Select(item => item.QuestionIds).FirstOrDefaultAsync(cancellationToken));
+        var links = db.QuizQuestions.AsNoTracking().Where(link => link.QuizId == quizId);
+        var rows = await (shown is null ? links.Where(link => link.Question.Status == QuestionStatus.Published) : links.Where(link => shown.Contains(link.QuestionId)))
             .OrderBy(link => link.SortOrder).ThenBy(link => link.Id)
             .Select(link => new QuizQuestionView(link.QuestionId, link.Question.Text, link.Question.QuestionType,
                 link.Question.QuestionOptions.OrderBy(option => option.SortOrder).ThenBy(option => option.Id).Select(option => new QuizOptionView(option.Id, option.Text)).ToList()))
             .ToListAsync(cancellationToken);
-        // An attempt with its own list keeps exactly those questions in that order; questions added later are not shown.
-        if (Shown(await db.QuizAttempts.AsNoTracking().Where(item => item.Id == attemptId).Select(item => item.QuestionIds).FirstOrDefaultAsync(cancellationToken)) is { } shown)
-            return rows.Where(row => shown.Contains(row.Id)).OrderBy(row => shown.IndexOf(row.Id)).ToList();
+        if (shown is not null) return rows.OrderBy(row => shown.IndexOf(row.Id)).ToList();
         if (!shuffle) return rows;
         var random = new Random((int)(attemptId % int.MaxValue));
         return rows.OrderBy(_ => random.Next()).ToList();
@@ -58,6 +60,12 @@ public static class QuizService
         var ids = (await QuestionsAsync(db, attempt.QuizId, attempt.Id, shuffle, cancellationToken)).Select(item => item.Id).ToList();
         attempt.QuestionIds = string.Join(',', ids);
         if (attempt.QuestionIds.Length > 2000) attempt.QuestionIds = null; // far beyond any quiz; the old rules apply
+        else
+        {
+            var points = await db.QuizQuestions.AsNoTracking().Where(link => link.QuizId == attempt.QuizId && ids.Contains(link.QuestionId))
+                .ToDictionaryAsync(link => link.QuestionId, link => link.Points, cancellationToken);
+            attempt.QuestionPoints = string.Join(',', ids.Select(id => points[id]));
+        }
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -72,24 +80,29 @@ public static class QuizService
     // Points come from dbo.QuizQuestions so an admin can weight harder questions.
     public static async Task GradeAsync(SafeLearnDbContext db, QuizAttempt attempt, int passPercent, IReadOnlyDictionary<int, int> chosen, bool discard, CancellationToken cancellationToken)
     {
-        var questions = await db.QuizQuestions.AsNoTracking().Where(link => link.QuizId == attempt.QuizId && link.Question.Status == QuestionStatus.Published)
+        // The questions the child was shown, all of them and only them (BUG-037): one withdrawn during the attempt still
+        // counts, with the points and pass mark it started with, so the result cannot flip (NEW-02).
+        var shown = Shown(attempt.QuestionIds);
+        var fixedPoints = shown is not null && Shown(attempt.QuestionPoints) is { } values && values.Count == shown.Count
+            ? shown.Zip(values).ToDictionary(pair => pair.First, pair => pair.Second) : null;
+        var links = db.QuizQuestions.AsNoTracking().Where(link => link.QuizId == attempt.QuizId);
+        var questions = await (shown is null ? links.Where(link => link.Question.Status == QuestionStatus.Published) : links.Where(link => shown.Contains(link.QuestionId)))
             .Select(link => new
             {
                 link.QuestionId, link.Points,
                 Options = link.Question.QuestionOptions.Select(option => new { option.Id, option.IsCorrect }).ToList()
             }).ToListAsync(cancellationToken);
-        // Only the questions the child was shown count (BUG-037).
-        if (Shown(attempt.QuestionIds) is { } shown) questions = questions.Where(question => shown.Contains(question.QuestionId)).ToList();
         var now = DateTime.UtcNow;
         int earned = 0, total = 0, correct = 0;
         foreach (var question in questions)
         {
-            total += question.Points;
+            var points = fixedPoints?.GetValueOrDefault(question.QuestionId, question.Points) ?? question.Points;
+            total += points;
             int? selected = !discard && chosen.TryGetValue(question.QuestionId, out var pick) && question.Options.Any(option => option.Id == pick) ? pick : null;
             var right = selected is { } id && question.Options.First(option => option.Id == id).IsCorrect;
             if (right)
             {
-                earned += question.Points;
+                earned += points;
                 correct++;
             }
             db.QuizAttemptAnswers.Add(new QuizAttemptAnswer
@@ -101,7 +114,7 @@ public static class QuizService
         attempt.CorrectCount = correct;
         attempt.TotalCount = questions.Count;
         attempt.ScorePercent = total == 0 ? 0 : Math.Round(earned * 100m / total, 2);
-        attempt.Passed = attempt.ScorePercent >= passPercent;
+        attempt.Passed = attempt.ScorePercent >= (attempt.PassPercentAtStart ?? passPercent);
     }
 
     // The full breakdown of a submitted attempt. The caller has already checked who may see it.
@@ -109,7 +122,7 @@ public static class QuizService
     {
         var attempt = await db.QuizAttempts.AsNoTracking().Where(item => item.Id == attemptId && item.SubmittedAt != null).Select(item => new
         {
-            item.Id, item.QuizId, item.Quiz.Title, item.Quiz.LessonId, Lesson = item.Quiz.Lesson.Title, item.Quiz.PassPercent, TimeLimitSec = item.TimeLimitAtStart != null ? (item.TimeLimitAtStart > 0 ? item.TimeLimitAtStart : null) : item.Quiz.TimeLimitSec, item.Quiz.ShuffleQuestions,
+            item.Id, item.QuizId, item.Quiz.Title, item.Quiz.LessonId, Lesson = item.Quiz.Lesson.Title, PassPercent = item.PassPercentAtStart ?? item.Quiz.PassPercent, TimeLimitSec = item.TimeLimitAtStart != null ? (item.TimeLimitAtStart > 0 ? item.TimeLimitAtStart : null) : item.Quiz.TimeLimitSec, item.Quiz.ShuffleQuestions,
             item.ChildProfileId, Child = item.ChildProfile.DisplayName, item.StartedAt, SubmittedAt = item.SubmittedAt!.Value, item.ScorePercent, item.CorrectCount, item.TotalCount, item.Passed,
             DueDate = item.Assignment != null ? item.Assignment.DueDate : null
         }).FirstOrDefaultAsync(cancellationToken);

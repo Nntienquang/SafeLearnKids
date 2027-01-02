@@ -215,6 +215,7 @@ builder.Services.AddControllersWithViews(options =>
     options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
     // Child mode locks the parent area on the server, not only in the page scripts.
     options.Filters.AddService<ChildModeFilter>();
+    options.Filters.Add(new UnreadableFormFilter());
     // Text is trimmed before validation, and validation messages are in Vietnamese (BUG-057, BUG-059).
     options.ModelBinderProviders.Insert(0, new SafeLearnKids.Web.Services.TrimmedStringBinderProvider());
     SafeLearnKids.Web.Services.VietnameseValidationMetadata.Use(options);
@@ -238,7 +239,24 @@ if (!development) app.UseHsts();
 
 app.UseStatusCodePagesWithReExecute("/error/{0}");
 // The container health probe calls /healthz over plain HTTP inside the compose network: no redirect for it (BUG-089).
-if (!development) app.UseWhen(context => !context.Request.Path.StartsWithSegments("/healthz"), branch => branch.UseHttpsRedirection());
+if (!development) app.UseWhen(context => !context.Request.Path.StartsWithSegments("/healthz"), branch =>
+{
+    branch.UseHttpsRedirection();
+    // Still plain HTTP here means no HTTPS port or proxy is configured. Say so, instead of failing later with a 500 when
+    // the secure-only cookies cannot be written (FIX-14).
+    branch.Use(async (context, next) =>
+    {
+        if (context.Request.IsHttps)
+        {
+            await next();
+            return;
+        }
+        app.Logger.LogWarning("Refused a plain HTTP request: set ASPNETCORE_HTTPS_PORTS, or Proxy:Enabled behind a TLS proxy.");
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        await context.Response.WriteAsync("Trang này chỉ mở qua HTTPS.", context.RequestAborted);
+    });
+});
 app.Use(async (context, next) =>
 {
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -273,32 +291,10 @@ app.UseWhen(context => !context.Request.Path.StartsWithSegments("/uploads"), bra
 app.UseAuthentication();
 app.Use(async (context, next) =>
 {
-    var path = context.Request.Path;
-    if (path.StartsWithSegments("/uploads"))
+    if (context.Request.Path.StartsWithSegments("/uploads") && !await UploadAccess.AllowedAsync(context))
     {
-        // Uploads (lesson files and avatars) are for signed-in accounts only.
-        if (context.User.Identity?.IsAuthenticated != true)
-        {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        // A lesson file follows its lesson: an admin sees every file; a family sees its own lessons' files (any status)
-        // and the files of published lessons open to everyone. Drafts and other families' private files stay closed.
-        if (path.StartsWithSegments("/uploads/lessons") && !context.User.IsInRole("Admin")
-            && context.RequestServices.GetService<SafeLearnDbContext>() is { } db)
-        {
-            var url = path.Value!;
-            var parentId = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var allowed = await db.LessonContents.AsNoTracking().AnyAsync(content => content.FileUrl == url
-                && (content.Lesson.OwnerParentId == parentId
-                    || content.Lesson.Status == SafeLearnKids.Web.Models.LessonStatus.Published
-                       && (content.Lesson.OwnerParentId == null || content.Lesson.ShareStatus == LessonAccess.Approved)), context.RequestAborted);
-            if (!allowed)
-            {
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-        }
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
     }
     await next();
 });

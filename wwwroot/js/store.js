@@ -66,6 +66,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
    (another parent or an admin on a shared computer), starts from clean data with nothing of theirs (BUG-028). */
 function clean(owner){
   state=seed();state.owner=owner||null;
+  state.reports=[];state.sources=[];state.audit=[]; /* samples are for the demo account only (FIX-20) */
   state.children=[];state.assigned={};state.progress={};state.stars={};state.streak={};state.badges={};state.reqs=[];state.notifs=[];state.parentChild=null;
 }
 function bind(){
@@ -73,8 +74,11 @@ function bind(){
   if(!u){if(state.owner||(state.children&&state.children.length))clean(null);state.session=null;save();return;}
   if(state.owner!==u.email){
     clean(u.email);
-    if(u.demo&&u.role==='parent'){var demo=seed();['children','assigned','progress','stars','streak','badges'].forEach(function(k){state[k]=demo[k];});}
+    if(u.demo&&u.role==='parent'){var demo=seed();['children','assigned','progress','stars','streak','badges','reports','sources','audit'].forEach(function(k){state[k]=demo[k];});}
   }
+  /* Browsers that kept the samples from before this fix. */
+  else if(!u.demo&&!state.noSamples){state.reports=[];state.sources=[];state.audit=[];}
+  state.noSamples=!u.demo;
   state.session={email:u.email,name:u.name,role:u.role};save();
 }
 /* The admins' subject catalog replaces the built-in subject list; inactive ones stay for children who have them. */

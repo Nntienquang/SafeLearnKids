@@ -85,8 +85,9 @@ py scripts\smoke-<ten>.py
 | 7 | `smoke-progress.py` |
 | 8 | `smoke-reports.py` (chạy khoảng 3–4 phút), `smoke-home.py` |
 | Mở rộng | `smoke-video-checkpoints.py` (câu hỏi giữa video), `smoke-parent-ai.py` (key riêng, lượt và gói AI, qua server AI giả), `smoke-paging.py` (phân trang 10 dòng mọi danh sách) |
+| Sửa lỗi | `smoke-backlog.py`, `smoke-backlog2.py`, `smoke-qa-fixes.py` (báo cáo QA 7d96869) |
 
-Máy đã đặt `Ai:ApiKey` thật trong user-secrets thì chạy `smoke-quiz.py` với key để trống (`$env:Ai__ApiKey=' '` trong PowerShell), vì test này kiểm tra bộ gợi ý offline; gọi AI thật sẽ quá thời gian chờ của test.
+Máy đã đặt `Ai:ApiKey` thật trong user-secrets thì chạy `smoke-quiz.py` và `smoke-sources.py` với key để trống (`$env:Ai__ApiKey=' '` trong PowerShell), vì test này kiểm tra bộ gợi ý offline; gọi AI thật sẽ quá thời gian chờ của test.
 
 Chụp màn hình kết quả để đưa vào báo cáo.
 

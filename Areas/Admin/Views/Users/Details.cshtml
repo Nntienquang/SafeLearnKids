@@ -9,27 +9,6 @@
     ViewData["Sub"] = user.Email;
     var locked = Model.Disabled || Model.LockedOutUntil is not null;
     var currentRole = user.Roles.Contains("Admin") ? "Admin" : user.Roles.Contains("Parent") ? "Parent" : "";
-    string ActionLabel(string action) => action switch
-    {
-        "LockUser" => "Khóa tài khoản",
-        "UnlockUser" => "Mở khóa tài khoản",
-        "ChangeRole" => "Đổi vai trò",
-        "CreateUser" => "Tạo tài khoản",
-        "UpdateUser" => "Sửa thông tin",
-        "ChangeAvatar" => "Đổi ảnh đại diện",
-        "RemoveAvatar" => "Gỡ ảnh đại diện",
-        "ResendConfirmation" => "Gửi lại email xác minh",
-        "SendPasswordReset" => "Gửi email đặt lại mật khẩu",
-        _ => action
-    };
-    string FailLabel(string? reason) => reason switch
-    {
-        "InvalidCredentials" => "Sai thông tin đăng nhập",
-        "LockedOut" => "Đang tạm khóa",
-        "EmailNotConfirmed" => "Chưa xác minh email",
-        "Disabled" => "Tài khoản bị khóa",
-        _ => "Không thành công"
-    };
 }
 @section Actions {
 <a class="sl-btn" asp-action="Index"><i class="ic ic-arrowl"></i>Danh sách</a>
@@ -51,7 +30,7 @@
                 <div class="sl-row" style="gap:8px;flex-wrap:wrap">
                     @if (user.Roles.Count > 0)
                     {
-                        <span class="chip t-p">@string.Join(", ", user.Roles)</span>
+                        <span class="chip t-p">@AdminLabels.Roles(user.Roles)</span>
                     }
                     <partial name="_StatusChip" model="user.Status" />
                 </div>
@@ -78,10 +57,10 @@
         {
             <div class="ud-sec">
                 <div class="ud-lab">Vai trò</div>
-                <form asp-action="SetRole" asp-route-id="@user.Id" method="post" class="sl-row" style="gap:10px" data-confirm="Đổi vai trò của @user.Name?" data-text="Tài khoản sẽ bị đăng xuất khỏi mọi phiên. Người được chuyển sang Admin sẽ có toàn quyền quản trị." data-ok-label="Đổi vai trò" data-danger="true">
+                <form asp-action="SetRole" asp-route-id="@user.Id" method="post" class="sl-row" style="gap:10px" data-confirm="Đổi vai trò của @user.Name?" data-text="Tài khoản sẽ bị đăng xuất khỏi mọi phiên. Người được chuyển sang Quản trị viên sẽ có toàn quyền quản trị." data-ok-label="Đổi vai trò" data-danger="true">
                     <select class="inp inp-sm grow" name="role" aria-label="Vai trò">
-                        <option value="Parent" selected="@(currentRole == "Parent")">Parent</option>
-                        <option value="Admin" selected="@(currentRole == "Admin")">Admin</option>
+                        <option value="Parent" selected="@(currentRole == "Parent")">@AdminLabels.Role("Parent")</option>
+                        <option value="Admin" selected="@(currentRole == "Admin")">@AdminLabels.Role("Admin")</option>
                     </select>
                     <button class="sl-btn" type="submit">Lưu vai trò</button>
                 </form>
@@ -89,7 +68,7 @@
         }
         else if (!Model.RoleEditable)
         {
-            <div class="ud-sec"><div class="ud-lab">Vai trò</div><p class="muted ud-hint">Vai trò @string.Join(", ", user.Roles) không chỉnh được tại đây.</p></div>
+            <div class="ud-sec"><div class="ud-lab">Vai trò</div><p class="muted ud-hint">Vai trò @AdminLabels.Roles(user.Roles) không chỉnh được tại đây.</p></div>
         }
         @if (!Model.Disabled)
         {
@@ -152,7 +131,7 @@
         <div class="card-h"><div class="card-t">Lịch sử đăng nhập</div></div>
         @foreach (var login in Model.Logins)
         {
-            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@(login.Succeeded ? "Thành công" : FailLabel(login.FailReason))</div><div class="muted" style="font-size:12.5px">@login.IpAddress</div></div><span class="muted" style="font-size:12.5px">@login.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
+            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@(login.Succeeded ? "Thành công" : AdminLabels.LoginReason(login.FailReason))</div><div class="muted" style="font-size:12.5px">@login.IpAddress</div></div><span class="muted" style="font-size:12.5px">@login.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
         }
         @if (Model.Logins.Count == 0)
         {
@@ -163,7 +142,7 @@
         <div class="card-h"><div class="card-t">Nhật ký quản trị</div></div>
         @foreach (var entry in Model.Audit)
         {
-            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@ActionLabel(entry.Action)@(entry.Detail is null ? "" : $": {entry.Detail}")</div><div class="muted" style="font-size:12.5px">@entry.Actor</div></div><span class="muted" style="font-size:12.5px">@entry.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
+            <div class="sl-row" style="gap:14px;padding:12px 0;border-top:1px solid var(--line)"><div class="grow"><div class="b">@AdminLabels.Action(entry.Action)@(entry.Detail is null ? "" : $": {AdminLabels.Detail(entry.Action, entry.Detail)}")</div><div class="muted" style="font-size:12.5px">@entry.Actor</div></div><span class="muted" style="font-size:12.5px">@entry.At.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")</span></div>
         }
         @if (Model.Audit.Count == 0)
         {

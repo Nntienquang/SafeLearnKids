@@ -93,14 +93,17 @@ public sealed class GeminiClient(HttpClient http, IOptions<AiOptions> options)
 
         using var document = JsonDocument.Parse(text);
         var root = document.RootElement;
+        // Every level is checked: a reply of another shape is a provider fault to report, never a crash (FIX-02).
+        if (root.ValueKind != JsonValueKind.Object) throw new GeminiException($"Gemini sent an unexpected reply for {model}.", false);
         var answered = root.TryGetProperty("modelVersion", out var version) && version.ValueKind == JsonValueKind.String ? version.GetString()! : model;
         if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() == 0) return null;
         var first = candidates[0];
-        var finish = first.TryGetProperty("finishReason", out var reason) ? reason.GetString() : null;
+        if (first.ValueKind != JsonValueKind.Object) return null;
+        var finish = first.TryGetProperty("finishReason", out var reason) && reason.ValueKind != JsonValueKind.Null ? reason.ToString() : null;
         if (finish is not (null or "STOP")) return null;
-        if (!first.TryGetProperty("content", out var content) || !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array) return null;
+        if (!first.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Object || !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array) return null;
         var output = string.Concat(parts.EnumerateArray()
-            .Where(part => !(part.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True))
+            .Where(part => part.ValueKind == JsonValueKind.Object && !(part.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True))
             .Select(part => part.TryGetProperty("text", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : ""));
         output = StripFence(output.Trim());
         return output.Length == 0 ? null : new GeminiReply(output, answered);
@@ -121,8 +124,9 @@ public sealed class GeminiClient(HttpClient http, IOptions<AiOptions> options)
         try
         {
             using var document = JsonDocument.Parse(body);
-            if (document.RootElement.TryGetProperty("error", out var error) && error.TryGetProperty("message", out var message))
-                return message.GetString() ?? "";
+            if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String)
+                return message.GetString()!;
         }
         catch (JsonException) { }
         return body.Length <= 300 ? body : body[..300];

@@ -42,6 +42,12 @@ public partial class QuizAttempt
     // The time limit when the attempt started (0 = none), so a limit changed during the attempt does not cut the
     // child's time short or grade it as late (BUG-037). Null on attempts from before this column: the quiz's limit applies.
     public int? TimeLimitAtStart { get; set; }
+
+    // The points of each question in QuestionIds (same order) and the pass mark when the attempt started, so a question
+    // withdrawn or a mark changed during the attempt does not change its score (NEW-02). Null on older attempts.
+    public string? QuestionPoints { get; set; }
+
+    public int? PassPercentAtStart { get; set; }
 }
 
 public partial class Question

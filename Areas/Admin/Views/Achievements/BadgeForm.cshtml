@@ -56,7 +56,7 @@
                 @foreach (var icon in BadgeCriteria.Icons)
                 {
                     <label class="sl-row" style="gap:6px;padding:8px 12px;border-radius:12px;border:1px solid var(--line)">
-                        <input type="radio" name="IconKey" value="@icon" checked="@(Model.IconKey == icon)" required /><i class="ic ic-@icon" aria-hidden="true"></i><span class="sr-only">@icon</span>
+                        <input type="radio" name="IconKey" value="@icon" checked="@(Model.IconKey == icon)" required /><i class="ic ic-@icon" aria-hidden="true"></i><span class="sr-only">@AdminLabels.BadgeIcon(icon)</span>
                     </label>
                 }
             </div>

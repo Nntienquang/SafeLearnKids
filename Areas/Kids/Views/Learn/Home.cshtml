@@ -5,6 +5,10 @@
     var next = Model.Continue ?? Model.Assigned.FirstOrDefault(card => !card.Done);
 }
 <main style="flex:1;min-width:0;padding:8px 48px 40px;display:flex;flex-direction:column;gap:22px">
+@if (TempData["Kid"] is string notice)
+{
+    <div class="banner t-a" role="status" style="font-weight:700;font-size:16px"><i class="ic ic-info"></i>@notice</div>
+}
 <div style="display:flex;flex-wrap:wrap;gap:22px;align-items:stretch">
     <div class="k-card" style="flex:2 1 520px;min-width:0;background:var(--grad);color:#fff;border-color:transparent;display:flex;flex-wrap:wrap;gap:22px;align-items:center;padding:28px">
         <div class="grow sl-col" style="gap:12px;min-width:240px">

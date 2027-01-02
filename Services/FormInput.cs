@@ -1,5 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 
@@ -36,6 +39,30 @@ public sealed class TrimmedStringBinderProvider : IModelBinderProvider
             return Task.CompletedTask;
         }
     }
+}
+
+/// <summary>
+/// A form MVC cannot read (too large, too many fields) leaves the action's model null. Answer 400 before the action runs,
+/// for every controller, instead of each action failing on a null model (FIX-06). Parameters declared nullable are the
+/// action's own business, and JSON bodies are answered by their controllers.
+/// </summary>
+public sealed class UnreadableFormFilter : IActionFilter
+{
+    public void OnActionExecuting(ActionExecutingContext context)
+    {
+        if (context.ModelState.IsValid) return;
+        foreach (var parameter in context.ActionDescriptor.Parameters.OfType<ControllerParameterDescriptor>())
+        {
+            var type = parameter.ParameterType;
+            if (type.IsValueType || type == typeof(string) || parameter.BindingInfo?.BindingSource == BindingSource.Body) continue;
+            if (context.ActionArguments.TryGetValue(parameter.Name, out var value) && value is not null) continue;
+            if (new NullabilityInfoContext().Create(parameter.ParameterInfo).WriteState == NullabilityState.Nullable) continue;
+            context.Result = new StatusCodeResult(StatusCodes.Status400BadRequest);
+            return;
+        }
+    }
+
+    public void OnActionExecuted(ActionExecutedContext context) { }
 }
 
 /// <summary>

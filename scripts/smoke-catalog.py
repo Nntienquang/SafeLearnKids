@@ -33,8 +33,9 @@ SUBJECT = f"Mon thu {RUN[:6]}"
 TAGS = (f"smoke-{RUN[:10]}", f"smoke2-{RUN[:10]}")
 TITLE = f"<script>alert(1)</script> {RUN[:6]}"
 DRAFT = f"Bài nháp {RUN[:6]}"
-PDF = b"%PDF-1.4\n" + b"0" * 64 + b"\n%%EOF\n"
-PNG = bytes.fromhex("89504E470D0A1A0A") + b"\0" * 32
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+       b"xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \ntrailer<</Size 3/Root 1 0 R>>\nstartxref\n98\n%%EOF\n")
+PNG = bytes.fromhex("89504E470D0A1A0A0000000D4948445200000001000000010802000000907753DE0000000C49444154789C63F8CFC0000003010100C9FE92EF0000000049454E44AE426082")  # 1x1, complete
 saved_files = []
 
 

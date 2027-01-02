@@ -110,6 +110,11 @@ public record HistorySearchRow(string Query, int Results, bool Blocked, DateTime
 
 public record ReportRow(int Id, string Target, string Reason, string? Comment, string Status, string? Resolution, string From, DateTime CreatedAt);
 
+public record HistoryFilter(int? Subject, DateOnly? From, DateOnly? To)
+{
+    public bool Any => Subject is not null || From is not null || To is not null;
+}
+
 public class HistoryViewModel
 {
     public required KidChoice Child { get; init; }
@@ -119,6 +124,9 @@ public class HistoryViewModel
     public IReadOnlyList<HistorySearchRow> Searches { get; init; } = [];
     public IReadOnlyList<ReportRow> Reports { get; init; } = [];
     public IReadOnlyList<HistoryAttemptRow> Attempts { get; init; } = [];
+    // NEW-04: lessons and quizzes can be narrowed to one subject and a period; the CSV follows the same filter.
+    public HistoryFilter Filter { get; init; } = new(null, null, null);
+    public IReadOnlyList<(int Id, string Name)> Subjects { get; init; } = [];
     public PageInfo LessonPages { get; init; } = Paging.Of(0, 1);
     public PageInfo SearchPages { get; init; } = Paging.Of(0, 1);
     public PageInfo ReportPages { get; init; } = Paging.Of(0, 1);

@@ -27,12 +27,20 @@ public sealed class LessonFileStorage(IWebHostEnvironment environment)
         // Lesson photos lose their EXIF (GPS position, device) like avatars do (BUG-030).
         if (kind == "Image")
         {
-            if (ImageMetadata.Strip(bytes) is not { } clean) return null;
+            if (!ImageMetadata.Complete(bytes) || ImageMetadata.Strip(bytes) is not { } clean) return null;
             bytes = clean;
         }
         System.IO.Directory.CreateDirectory(Directory);
         var name = Guid.NewGuid().ToString("N") + extension;
-        await File.WriteAllBytesAsync(Path.Combine(Directory, name), bytes, cancellationToken);
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(Directory, name), bytes, cancellationToken);
+        }
+        catch
+        {
+            Delete(PublicPath + name); // half-written
+            throw;
+        }
         return PublicPath + name;
     }
 
@@ -57,6 +65,11 @@ public sealed class LessonFileStorage(IWebHostEnvironment environment)
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) return false;
         var tail = System.Text.Encoding.Latin1.GetString(bytes, Math.Max(0, bytes.Length - 1024), Math.Min(1024, bytes.Length));
         if (!tail.Contains("%%EOF", StringComparison.Ordinal)) return false;
+        // The parts no viewer can do without (FIX-13): objects, a document root, and where the object table starts.
+        var start = tail.LastIndexOf("startxref", StringComparison.Ordinal);
+        var digits = start < 0 ? "" : new string(tail[(start + 9)..].TrimStart().TakeWhile(char.IsAsciiDigit).ToArray());
+        if (!long.TryParse(digits, out var table) || table <= 0 || table >= bytes.Length
+            || bytes.AsSpan().IndexOf(" obj"u8) < 0 || bytes.AsSpan().IndexOf("/Root"u8) < 0) return false;
         var head = System.Text.Encoding.Latin1.GetString(bytes, 0, Math.Min(4096, bytes.Length));
         return !(head.Contains("<html", StringComparison.OrdinalIgnoreCase) || head.Contains("<script", StringComparison.OrdinalIgnoreCase)
                  || head.Contains("<svg", StringComparison.OrdinalIgnoreCase) || head.Contains("<!doctype", StringComparison.OrdinalIgnoreCase));

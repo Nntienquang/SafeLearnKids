@@ -60,7 +60,7 @@ public class SettingsController(UserManager<ApplicationUser> users, AvatarStorag
             else TempData["Error"] = "Chưa thể lưu thay đổi. Vui lòng thử lại.";
         }
         else if (await avatars.ReplaceAsync(user, file, cancellationToken)) TempData["Info"] = "Đã cập nhật ảnh đại diện.";
-        else TempData["Error"] = AvatarStorage.Rejected;
+        else TempData["Error"] = await avatars.AcceptsAsync(file, cancellationToken) ? "Chưa thể lưu thay đổi. Vui lòng thử lại." : AvatarStorage.Rejected;
         return RedirectToAction(nameof(Index));
     }
 }

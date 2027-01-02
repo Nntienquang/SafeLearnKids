@@ -29,7 +29,7 @@
         }
     </nav>
 }
-<form asp-action="Submit" asp-route-attemptId="@Model.AttemptId" method="post" id="quiz-form" class="sl-col" style="gap:18px;max-width:960px;align-self:center;width:100%">
+<form asp-route-kid="@ViewData["KidId"]" asp-action="Submit" asp-route-attemptId="@Model.AttemptId" method="post" id="quiz-form" class="sl-col" style="gap:18px;max-width:960px;align-self:center;width:100%">
     @for (var i = 0; i < total; i++)
     {
         var question = Model.Questions[i];

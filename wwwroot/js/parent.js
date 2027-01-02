@@ -75,7 +75,7 @@ if(P==='profiles'){
         if(!UI.field(y,by!==null&&(by<2005||by>year)?'Năm sinh không hợp lệ.':'')){y.focus();return false;}
         if(!subjects.length){fail(ov,'Chọn ít nhất 1 môn.');return false;}
         var cl=+$('#pf-cls .on',ov).textContent,se=$('#pf-search',ov).classList.contains('on');
-        var keep=function(){S.set(function(s){var i=s.children.filter(function(z){return z.id===cur.id;})[0];i.name=nm;i.init=nm.charAt(0).toUpperCase();i.cls=cl;i.birthYear=by;i.subjects=subjects;i.search=se;});UI.toast('Đã lưu hồ sơ');render();return true;};
+        var keep=function(r){S.set(function(s){var i=s.children.filter(function(z){return z.id===cur.id;})[0];i.name=nm;i.init=nm.charAt(0).toUpperCase();i.cls=cl;i.birthYear=by;i.subjects=subjects;i.search=se;});UI.toast('Đã lưu hồ sơ'+(r&&r.notice?'. '+r.notice:''));render();return true;};
         if(!S.synced)return keep();
         return S.api('/children/'+cur.id,{name:nm,cls:cl,birthYear:by,subjects:subjects,search:se}).then(keep).catch(function(err){fail(ov,err.message);return false;});
       }}).then(function(){if(remove)drop(cur);});

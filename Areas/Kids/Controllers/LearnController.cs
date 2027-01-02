@@ -19,6 +19,26 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
 
     private SafeLearnDbContext? Db => services.GetService<SafeLearnDbContext>();
 
+    // FIX-15: the chosen child lives in one cookie shared by every tab. Each form and heartbeat therefore says which child
+    // its page was made for (?kid=), and a page left open from before the switch changes nothing for the other child.
+    public override async Task OnActionExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context, Microsoft.AspNetCore.Mvc.Filters.ActionExecutionDelegate next)
+    {
+        if (HttpMethods.IsPost(Request.Method) && Request.Query.TryGetValue("kid", out var page)
+            && await kids.CurrentAsync(HttpContext.RequestAborted) is { } kid
+            && page.ToString() != kid.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        {
+            if (context.ActionDescriptor.RouteValues["action"] is nameof(Heartbeat) or nameof(QuizHeartbeat))
+            {
+                context.Result = Conflict();
+                return;
+            }
+            TempData["Kid"] = $"Máy đang ở hồ sơ của {kid.Name}. Trang vừa rồi là của bạn khác nên chưa lưu gì. Con chọn lại bài nhé.";
+            context.Result = RedirectToAction(nameof(Home));
+            return;
+        }
+        await next();
+    }
+
     [HttpGet("kids-picker")]
     public async Task<IActionResult> Picker(CancellationToken cancellationToken)
     {
@@ -462,7 +482,7 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
                     && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress))
                 .OrderBy(item => item.AssignedAt).FirstOrDefaultAsync(cancellationToken);
             if (assignment is { Status: AssignmentStatus.Assigned }) assignment.Status = AssignmentStatus.InProgress;
-            attempt = new QuizAttempt { QuizId = quiz.Id, ChildProfileId = kid.Id, AssignmentId = assignment?.Id, StartedAt = DateTime.UtcNow, TimeLimitAtStart = quiz.TimeLimitSec ?? 0 };
+            attempt = new QuizAttempt { QuizId = quiz.Id, ChildProfileId = kid.Id, AssignmentId = assignment?.Id, StartedAt = DateTime.UtcNow, TimeLimitAtStart = quiz.TimeLimitSec ?? 0, PassPercentAtStart = quiz.PassPercent };
             db.QuizAttempts.Add(attempt);
             await db.SaveChangesAsync(cancellationToken);
             await QuizService.FixQuestionsAsync(db, attempt, quiz.ShuffleQuestions, cancellationToken);

@@ -34,7 +34,7 @@
         <option value="">Mọi vai trò</option>
         @foreach (var role in Model.RoleOptions)
         {
-            <option value="@role" selected="@(Model.Role == role)">@role</option>
+            <option value="@role" selected="@(Model.Role == role)">@AdminLabels.Role(role)</option>
         }
     </select>
     <button class="sl-btn sl-btn-p" type="submit"><i class="ic ic-search"></i>Tìm</button>
@@ -44,7 +44,7 @@
 {
     <tr>
         <td><div class="sl-row" style="gap:12px"><partial name="_Avatar" model="@(new AvatarViewModel(row.AvatarUrl, row.Name, "av-s", "var(--grad)"))" /><div><div class="b">@row.Name</div><div class="muted" style="font-size:12.5px">@row.Email</div></div></div></td>
-        <td>@(row.Roles.Count > 0 ? string.Join(", ", row.Roles) : "—")</td>
+        <td>@(row.Roles.Count > 0 ? AdminLabels.Roles(row.Roles) : "—")</td>
         <td class="b">@row.Children</td>
         <td class="muted">@row.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy")</td>
         <td class="muted">@(row.LastLoginAt?.ToFamilyTime().ToString("dd/MM/yyyy HH:mm") ?? "Chưa có")</td>

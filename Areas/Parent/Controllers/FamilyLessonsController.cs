@@ -245,6 +245,8 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
         var title = string.IsNullOrWhiteSpace(input.Title) ? null : input.Title.Trim();
         if (await FamilyLessonService.BlockedWordAsync(db, ParentId, [title, input.Body], cancellationToken) is { } word) return Back(id, FamilyLessonService.BlockedMessage(word));
         var content = new LessonContent { LessonId = id, ContentKind = input.Kind, Title = title };
+        // Read before the file is stored, so a failed query cannot leave a file behind (NEW-06).
+        content.SortOrder = (await db.LessonContents.Where(item => item.LessonId == id).MaxAsync(item => (int?)item.SortOrder, cancellationToken) ?? 0) + 1;
         switch (input.Kind)
         {
             case "Reading":
@@ -268,7 +270,6 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
             default:
                 return Back(id, "Loại nội dung không hợp lệ.");
         }
-        content.SortOrder = (await db.LessonContents.Where(item => item.LessonId == id).MaxAsync(item => (int?)item.SortOrder, cancellationToken) ?? 0) + 1;
         db.LessonContents.Add(content);
         lesson.UpdatedAt = DateTime.UtcNow;
         var review = FamilyLessonService.NeedsReview(lesson);

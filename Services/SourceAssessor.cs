@@ -206,7 +206,7 @@ public sealed class SourceAssessor(IOptions<AiOptions> options, GeminiClient gem
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("score", out var scoreValue) || !scoreValue.TryGetInt32(out var score)) return null;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("score", out var scoreValue) || scoreValue.ValueKind != JsonValueKind.Number || !scoreValue.TryGetInt32(out var score)) return null;
         score = Math.Clamp(score, 0, 100);
         var flags = root.TryGetProperty("flags", out var flagList) && flagList.ValueKind == JsonValueKind.Array
             ? flagList.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!).Where(Flags.ContainsKey).Distinct().ToList()

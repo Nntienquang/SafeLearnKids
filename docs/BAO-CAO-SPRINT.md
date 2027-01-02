@@ -220,6 +220,12 @@ Mẹo đọc code nhanh:
   - Bắt lỗi lưu đồng thời ở xử lý yêu cầu dữ liệu và đề xuất bài.
   - Bỏ câu hỏi bé đã trả lời thì gỡ luôn mốc trong video; xóa tài khoản ẩn email trong mọi lần đăng nhập của tài khoản (cả địa chỉ cũ).
   - Script test chạy được trên DB trắng tạo từ `database/*.sql`: 20/20 bộ đạt trên cả DB dev (1.328 PASS) và DB trắng (1.327 PASS).
+- Đợt 5 (báo cáo QA trên commit 7d96869), test ở `scripts/smoke-qa-fixes.py`:
+  - Mỗi lượt làm bài tập giữ bộ câu, điểm từng câu và điểm đạt lúc bắt đầu (`QuizAttempts.QuestionPoints`, `PassPercentAtStart`); app tự thêm hai cột khi khởi động.
+  - Giờ học không vượt giới hạn ngày; form và nhịp báo giờ gửi kèm `?kid=`, nên tab cũ của bé này không ghi vào bé khác.
+  - Hai admin khóa hoặc hạ quyền nhau cùng lúc thì luôn còn một admin. Ảnh đại diện chỉ chủ tài khoản và admin mở được. Trong chế độ trẻ, tệp bài nháp bị đóng.
+  - `/history` lọc theo môn và khoảng ngày, áp dụng cả cho CSV.
+  - Bài đã giao vẫn mở được dù ngoài lớp hoặc môn đang chọn (chủ ý); khi đổi hồ sơ, phụ huynh được nhắc số bài này.
 
 ---
 

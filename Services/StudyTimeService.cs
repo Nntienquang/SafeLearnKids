@@ -50,6 +50,11 @@ public static class StudyTimeService
     {
         // One report at a time per child, so parallel requests (or two open tabs) cannot all count the same minute.
         using var gate = await KeyedGate.EnterAsync($"time:{childId}", cancellationToken);
+        // Once the day's minutes are used up (or outside the study window) nothing more is counted, and the last report
+        // never goes past the limit: a late report would otherwise eat into extra minutes a parent grants later (FIX-04).
+        var status = await StatusAsync(db, childId, cancellationToken);
+        seconds = status.Allowed ? Math.Min(seconds, status.RemainingSeconds) : 0;
+        if (seconds <= 0) return (false, 0);
         return await AddLockedAsync(db, childId, seconds, cancellationToken);
     }
 
@@ -58,8 +63,20 @@ public static class StudyTimeService
         seconds = Math.Clamp(seconds, 0, MaxReportSeconds);
         var today = Today;
         var now = DateTime.UtcNow;
-        var session = await db.LearningSessions.Where(item => item.ChildProfileId == childId && item.EndedAt == null)
-            .OrderByDescending(item => item.LastHeartbeatAt).FirstOrDefaultAsync(cancellationToken);
+        // The previous report counts even when its session has ended, so a new session does not start with free seconds.
+        var last = await db.LearningSessions.Where(item => item.ChildProfileId == childId)
+            .OrderByDescending(item => item.LastHeartbeatAt).ThenByDescending(item => item.Id).FirstOrDefaultAsync(cancellationToken);
+        var heartbeat = now;
+        if (last is not null)
+        {
+            // Seconds counted ahead of the clock (the slack) move LastHeartbeatAt ahead too, so the next report pays them
+            // back: the slack is given once, not once per report (FIX-04). A server clock set back starts again from now.
+            var since = last.LastHeartbeatAt > now.AddSeconds(ElapsedSlackSeconds + 1) ? now : last.LastHeartbeatAt;
+            seconds = (int)Math.Min(seconds, Math.Floor((now - since).TotalSeconds) + ElapsedSlackSeconds);
+            if (seconds <= 0) return (false, 0);
+            if (since.AddSeconds(seconds) > now) heartbeat = since.AddSeconds(seconds);
+        }
+        var session = last is { EndedAt: null } ? last : null;
         if (session is not null && now - session.LastHeartbeatAt > SessionGap)
         {
             // A long silence means the child left; that session ends where it last reported.
@@ -69,13 +86,8 @@ public static class StudyTimeService
         }
         if (session is null)
         {
-            session = new LearningSession { ChildProfileId = childId, StartedAt = now, LastHeartbeatAt = now };
+            session = new LearningSession { ChildProfileId = childId, StartedAt = now, LastHeartbeatAt = heartbeat };
             db.LearningSessions.Add(session);
-        }
-        else
-        {
-            var elapsed = (int)Math.Ceiling(Math.Max(0, (now - session.LastHeartbeatAt).TotalSeconds));
-            seconds = Math.Min(seconds, elapsed + ElapsedSlackSeconds);
         }
         var usage = await db.DailyUsages.FirstOrDefaultAsync(item => item.ChildProfileId == childId && item.UsageDate == today, cancellationToken);
         if (usage is null) db.DailyUsages.Add(new DailyUsage { ChildProfileId = childId, UsageDate = today, Seconds = seconds });
@@ -83,7 +95,7 @@ public static class StudyTimeService
 
         var before = session.ActiveSeconds;
         session.ActiveSeconds += seconds;
-        session.LastHeartbeatAt = now;
+        session.LastHeartbeatAt = heartbeat;
         var breakEvery = await db.TimeLimitPolicies.Where(item => item.ChildProfileId == childId).Select(item => item.BreakEveryMinutes).FirstOrDefaultAsync(cancellationToken);
         try
         {

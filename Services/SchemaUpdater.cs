@@ -68,6 +68,8 @@ public static class SchemaUpdater
         // The questions an attempt showed, fixed at its start (BUG-037).
         "IF COL_LENGTH(N'dbo.QuizAttempts', N'QuestionIds') IS NULL ALTER TABLE dbo.QuizAttempts ADD QuestionIds nvarchar(2000) NULL;",
         "IF COL_LENGTH(N'dbo.QuizAttempts', N'TimeLimitAtStart') IS NULL ALTER TABLE dbo.QuizAttempts ADD TimeLimitAtStart int NULL;",
+        "IF COL_LENGTH(N'dbo.QuizAttempts', N'QuestionPoints') IS NULL ALTER TABLE dbo.QuizAttempts ADD QuestionPoints nvarchar(2000) NULL;",
+        "IF COL_LENGTH(N'dbo.QuizAttempts', N'PassPercentAtStart') IS NULL ALTER TABLE dbo.QuizAttempts ADD PassPercentAtStart int NULL;",
         // Lesson progress counted in parts (BUG-042).
         "IF COL_LENGTH(N'dbo.LessonActivities', N'PartsCompleted') IS NULL ALTER TABLE dbo.LessonActivities ADD PartsCompleted int NULL;",
         "IF COL_LENGTH(N'dbo.Questions', N'KidExplanation') IS NULL ALTER TABLE dbo.Questions ADD KidExplanation nvarchar(1000) NULL;",

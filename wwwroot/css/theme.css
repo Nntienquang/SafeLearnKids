@@ -269,6 +269,12 @@ select.inp::-ms-expand{display:none}
 .card-h,.seg{flex-wrap:wrap}
 .k-btn{height:auto;min-height:58px;padding-top:10px;padding-bottom:10px;text-align:center}
 @media (max-width:575.98px){.sl-btn{white-space:normal;height:auto;min-height:44px;text-align:center}}
-.sl-card,.k-card,.card-flat,td,.chip{overflow-wrap:anywhere}
+.sl-card,.k-card,.card-flat,.chip{overflow-wrap:anywhere}
+/* Tables: a column is never narrower than its longest word and headings stay on one line, so on a phone the table scrolls
+   sideways inside its card instead of breaking words letter by letter (FIX-18). Long text still wraps. */
+.tbl td,.tbl th{overflow-wrap:break-word}
+.tbl .chip{overflow-wrap:normal}
+.tbl th{white-space:nowrap}
+.tbl td:not([colspan]){max-width:420px}
 .app[data-theme="dark"] .sl-nav .sl-badge{background:#E11D48}
 .app[data-theme="dark"] .k-pill.p{background:#5B3FE8}

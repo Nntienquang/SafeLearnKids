@@ -45,8 +45,8 @@
                 <div class="field">
                     <label asp-for="Role" class="lab"></label>
                     <select asp-for="Role" class="inp">
-                        <option value="Parent">Parent</option>
-                        <option value="Admin">Admin</option>
+                        <option value="Parent">@AdminLabels.Role("Parent")</option>
+                        <option value="Admin">@AdminLabels.Role("Admin")</option>
                     </select>
                     <span asp-validation-for="Role" class="err"></span>
                 </div>

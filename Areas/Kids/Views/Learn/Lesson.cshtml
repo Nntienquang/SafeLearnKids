@@ -11,7 +11,7 @@
 <div class="sl-row" style="gap:14px;flex-wrap:wrap">
     <a class="k-pill" href="/kids-subject?s=@SafeLearnKids.Web.Services.SubjectCatalog.Key(lesson.SubjectCode)"><i class="ic ic-arrowl"></i>@lesson.Subject</a>
     <h1 class="kf grow" style="font-size:clamp(24px,6vw,34px);flex:1 1 260px;min-width:0;overflow-wrap:anywhere">@lesson.Title</h1>
-    <form asp-action="Favorite" asp-route-id="@lesson.Id" method="post">
+    <form asp-route-kid="@ViewData["KidId"]" asp-action="Favorite" asp-route-id="@lesson.Id" method="post">
         <input type="hidden" name="back" value="@back" />
         <button class="k-pill" type="submit" aria-pressed="@(lesson.Favorite ? "true" : "false")" style="@(lesson.Favorite ? "color:var(--rose-text)" : "")"><i class="ic ic-heart"></i>@(lesson.Favorite ? "Đã thích" : "Yêu thích")</button>
     </form>
@@ -109,14 +109,14 @@
                                         {
                                             <a href="@Url.Action("Lesson", new { id = lesson.Id, p = i - 1 })#current">Xem lại đoạn video vừa rồi</a>
                                         }
-                                        <form asp-action="Skip" asp-route-id="@lesson.Id" method="post">
+                                        <form asp-route-kid="@ViewData["KidId"]" asp-action="Skip" asp-route-id="@lesson.Id" method="post">
                                             <input type="hidden" name="option" value="@wrong" />
                                             <button class="k-btn y" type="submit"><i class="ic ic-arrowr"></i>Bỏ qua, xem tiếp video</button>
                                         </form>
                                     </div>
                                     <p class="k-note" style="margin:0">Hoặc con chọn lại đáp án bên dưới để thử lại.</p>
                                 }
-                                <form asp-action="Answer" asp-route-id="@lesson.Id" method="post" style="display:flex;flex-direction:column;gap:10px">
+                                <form asp-route-kid="@ViewData["KidId"]" asp-action="Answer" asp-route-id="@lesson.Id" method="post" style="display:flex;flex-direction:column;gap:10px">
                                     @foreach (var choice in question.Options)
                                     {
                                         <label class="sl-row" style="gap:12px;padding:14px 16px;border-radius:18px;border:2px solid @(choice.Id == wrong ? "var(--rose)" : "var(--line)");font-weight:700;font-size:18px;cursor:pointer">
@@ -145,7 +145,7 @@
                     }
                     @if (current && part.Kind != "Checkpoint")
                     {
-                        <form asp-action="Next" asp-route-id="@lesson.Id" method="post" id="next-part">
+                        <form asp-route-kid="@ViewData["KidId"]" asp-action="Next" asp-route-id="@lesson.Id" method="post" id="next-part">
                             <button class="k-btn" type="submit"><i class="ic ic-check"></i>Con xong phần này rồi</button>
                             @if (part.Kind == "Video")
                             {
@@ -181,7 +181,7 @@
         </div>
         @if (!lesson.Done)
         {
-            <form asp-action="Complete" asp-route-id="@lesson.Id" method="post">
+            <form asp-route-kid="@ViewData["KidId"]" asp-action="Complete" asp-route-id="@lesson.Id" method="post">
                 <button class="k-btn y" type="submit" style="width:100%;justify-content:center" disabled="@(!allDone)"><i class="ic ic-trophy"></i>Con học xong rồi</button>
             </form>
             @if (!allDone)
@@ -210,7 +210,7 @@
         }
         <details class="k-card">
             <summary class="b" style="cursor:pointer"><i class="ic ic-flag"></i> Bài này có gì lạ?</summary>
-            <form asp-action="Report" asp-route-id="@lesson.Id" method="post" style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+            <form asp-route-kid="@ViewData["KidId"]" asp-action="Report" asp-route-id="@lesson.Id" method="post" style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
                 @foreach (var reason in ReportStatus.Reasons)
                 {
                     <label class="sl-row" style="gap:10px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);font-weight:600"><input type="radio" name="reason" value="@reason" required />@ReportStatus.Reason(reason)</label>
