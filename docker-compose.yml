@@ -65,9 +65,13 @@ services:
       Proxy__ForwardLimit: ${PROXY_FORWARD_LIMIT:-1}
       Jobs__Enabled: "true"
       DataProtection__KeysPath: /app/App_Data/keys
+      # Optional but recommended: encrypts those keys on disk (QA-22). See "Khóa DataProtection" in README.md.
+      DataProtection__CertificatePath: ${DP_CERT_PATH:-}
+      DataProtection__CertificatePassword: ${DP_CERT_PASSWORD:-}
     volumes:
       - uploads:/app/wwwroot/uploads
       - appdata:/app/App_Data
+      - ./certs:/app/certs:ro
     # Caddy waits for an app that answers, and docker restarts one that stops answering (BUG-089).
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && tail -n1 <&3 | grep -q '^ok'"]

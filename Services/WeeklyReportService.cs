@@ -50,9 +50,9 @@ public static class WeeklyReportService
         decimal? average = attempts.Count == 0 ? null : Math.Round(attempts.Average(item => item.Score), 2);
         // Counted from seconds, like the total: a day with less than a minute is still a day of learning (NEW-03).
         var activeDays = usage.Values.Count(seconds => seconds > 0);
-        var summary = minutes == 0 && lessons.Count == 0 && attempts.Count == 0
+        var summary = activeDays == 0 && lessons.Count == 0 && attempts.Count == 0
             ? $"Trong tuần, {kidName} chưa học bài nào. Ba mẹ có thể giao một bài ngắn để bé bắt đầu lại."
-            : $"{kidName} học {minutes} phút trong {activeDays} ngày, hoàn thành {lessons.Count} bài và làm {attempts.Count} lượt bài tập"
+            : $"{kidName} học {(minutes == 0 && activeDays > 0 ? "dưới 1" : minutes)} phút trong {activeDays} ngày, hoàn thành {lessons.Count} bài và làm {attempts.Count} lượt bài tập"
               + (average is { } avg ? $" (điểm trung bình {avg:0.#}%)" : "") + "."
               + (strong is not null ? $" Bé làm tốt nhất ở môn {strong.Name}." : "")
               + (attention is not null ? $" Môn {attention.Name} cần ôn thêm." : "")
@@ -67,7 +67,8 @@ public static class WeeklyReportService
         var created = report is null;
         if (report is null)
         {
-            report = new WeeklyReport { ChildProfileId = kidId, WeekStart = weekStart };
+            // Set once: opening the report later refreshes its numbers, not the time it was made (QA-30).
+            report = new WeeklyReport { ChildProfileId = kidId, WeekStart = weekStart, GeneratedAt = DateTime.UtcNow };
             db.WeeklyReports.Add(report);
         }
         report.TotalMinutes = data.Minutes;
@@ -77,7 +78,6 @@ public static class WeeklyReportService
         report.StrongSubject = data.Strong;
         report.NeedsAttentionSubject = data.Attention;
         report.Summary = data.Summary;
-        report.GeneratedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
         return (report, created);
     }

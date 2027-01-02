@@ -226,6 +226,14 @@ Mẹo đọc code nhanh:
   - Hai admin khóa hoặc hạ quyền nhau cùng lúc thì luôn còn một admin. Ảnh đại diện chỉ chủ tài khoản và admin mở được. Trong chế độ trẻ, tệp bài nháp bị đóng.
   - `/history` lọc theo môn và khoảng ngày, áp dụng cả cho CSV.
   - Bài đã giao vẫn mở được dù ngoài lớp hoặc môn đang chọn (chủ ý); khi đổi hồ sơ, phụ huynh được nhắc số bài này.
+- Đợt 6 (báo cáo QA trên `main` 150f860), test ở `scripts/smoke-qa-150f860.py`:
+  - Câu hỏi đang nằm trong lượt làm bài dở thì admin không sửa được đáp án; phụ huynh xóa thì câu được lưu trữ, bài vẫn chấm đủ câu.
+  - Nộp bài quá giờ vẫn lưu điểm nhưng không hoàn thành bài được giao, bé làm lại được.
+  - Giá trị sai kiểu trong form (ô tích, số phút, ngày) bị từ chối, không lỗi 500 và không bị hiểu là "không nhập".
+  - Báo cáo nội dung của gia đình khác vẫn ở chỗ admin dù bài đã thôi chia sẻ (`Services/ReportScope.cs`).
+  - Email báo cáo tuần chỉ ghi "đã gửi" khi máy chủ email nhận; lỗi thì thử lại, tối đa 3 lần (`WeeklyReports.EmailAttempts`, `EmailTriedAt`; app tự thêm hai cột khi khởi động).
+  - Hết giờ học thì nhịp báo giờ không tạo hoạt động mới và tệp bài học đóng với bé.
+  - Tệp PDF có JavaScript, ảnh WebP giả và dữ liệu thừa sau ảnh JPEG bị chặn hoặc cắt bỏ. Chưa quét bên trong phần nén của PDF.
 
 ---
 

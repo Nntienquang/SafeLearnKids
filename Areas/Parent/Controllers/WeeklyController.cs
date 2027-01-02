@@ -29,17 +29,14 @@ public class WeeklyController(KidContext kids, IServiceProvider services) : Cont
         // Default to the last finished week; any Monday within the range is accepted.
         var start = week is { } asked && weeks.Contains(ProgressService.WeekStart(asked)) ? ProgressService.WeekStart(asked) : current.AddDays(-7);
         var data = await WeeklyReportService.ComputeAsync(db, chosen.Id, chosen.Name, start, cancellationToken);
-        DateTime generated = DateTime.UtcNow;
-        DateTime? emailed = null;
+        Models.Entities.WeeklyReport? stored = null;
         // Opening a finished week refreshes its stored report. Making the report is left to the daily job, which also
         // tells the parent and emails it: a report made here first would skip both (BUG-040).
         if (start < current && await db.WeeklyReports.AnyAsync(item => item.ChildProfileId == chosen.Id && item.WeekStart == start, cancellationToken))
         {
             try
             {
-                var (report, _) = await WeeklyReportService.SaveAsync(db, chosen.Id, start, data, cancellationToken);
-                generated = report.GeneratedAt;
-                emailed = report.EmailedAt;
+                (stored, _) = await WeeklyReportService.SaveAsync(db, chosen.Id, start, data, cancellationToken);
             }
             catch (DbUpdateException)
             {
@@ -69,8 +66,9 @@ public class WeeklyController(KidContext kids, IServiceProvider services) : Cont
             Badges = data.Badges,
             Goal = goal.HasGoal ? goal : null,
             PreviousMinutes = previous is null ? null : previous / 60,
-            GeneratedAt = generated,
-            EmailedAt = emailed
+            GeneratedAt = stored?.GeneratedAt,
+            EmailedAt = stored?.EmailedAt,
+            EmailAttempts = stored?.EmailAttempts
         });
     }
 

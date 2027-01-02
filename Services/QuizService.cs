@@ -77,6 +77,17 @@ public static class QuizService
         limit is { } seconds ? Math.Max(0, seconds - (int)(DateTime.UtcNow - startedAt).TotalSeconds) : null;
 
     // Scores an attempt on the server. Only options that belong to the question count; anything else is unanswered.
+    // A question in use keeps its answers: a child answered it, or has it on screen in an attempt not handed in yet.
+    // Changing or deleting it then would grade that child on something they never saw (QA-10).
+    public static async Task<bool> InUseAsync(SafeLearnDbContext db, int questionId, CancellationToken cancellationToken)
+    {
+        var mark = "," + questionId + ",";
+        return await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == questionId, cancellationToken)
+            || await db.CheckpointAnswers.AnyAsync(item => item.QuestionId == questionId, cancellationToken)
+            || await db.QuizAttempts.AnyAsync(item => item.SubmittedAt == null && item.Quiz.QuizQuestions.Any(link => link.QuestionId == questionId)
+                && (item.QuestionIds == null || ("," + item.QuestionIds + ",").Contains(mark)), cancellationToken);
+    }
+
     // Points come from dbo.QuizQuestions so an admin can weight harder questions.
     public static async Task GradeAsync(SafeLearnDbContext db, QuizAttempt attempt, int passPercent, IReadOnlyDictionary<int, int> chosen, bool discard, CancellationToken cancellationToken)
     {

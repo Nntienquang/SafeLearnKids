@@ -50,6 +50,15 @@ public partial class QuizAttempt
     public int? PassPercentAtStart { get; set; }
 }
 
+public partial class WeeklyReport
+{
+    // Email of this report: null = not wanted, otherwise how often it was handed to the mail queue. EmailedAt is set only
+    // after the mail service accepted it (QA-29).
+    public int? EmailAttempts { get; set; }
+
+    public DateTime? EmailTriedAt { get; set; }
+}
+
 public partial class Question
 {
     // "Explain it another way": a second, child-friendly explanation saved by an admin (hand-written or drafted by AI).

@@ -156,6 +156,15 @@ builder.Services.AddRateLimiter(options =>
                 PermitLimit = security.RateLimitPermitLimit * 3, Window = TimeSpan.FromSeconds(security.RateLimitWindowSeconds),
                 QueueLimit = 0, AutoReplenishment = true
             }));
+    // Every other POST (WriteRateLimitConvention): far above what a person does, per account and action (QA-06).
+    options.AddPolicy("write", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            (Visitor(context), context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>()?.Id ?? "write"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = security.RateLimitPermitLimit * 12, Window = TimeSpan.FromSeconds(security.RateLimitWindowSeconds),
+                QueueLimit = 0, AutoReplenishment = true
+            }));
     options.OnRejected = async (context, cancellationToken) =>
     {
         context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
@@ -198,17 +207,12 @@ if (behindProxy)
         var known = proxy.GetSection("KnownProxies").Get<string[]>() ?? [];
         // Proxy:KnownNetworks: CIDR ranges of the proxies, e.g. the compose network. Only they may set X-Forwarded-*.
         var networks = proxy.GetSection("KnownNetworks").Get<string[]>() ?? [];
-        if (known.Length > 0 || networks.Length > 0)
-        {
-            foreach (var address in known) options.KnownProxies.Add(IPAddress.Parse(address));
-            foreach (var network in networks) options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-        }
-        else
-        {
-            // The app must then be reachable only through the proxy (bound to localhost or a private network).
-            options.KnownIPNetworks.Clear();
-            options.KnownProxies.Clear();
-        }
+        // The framework trusts this machine by default. A list given here is the whole list (QA-02); without one the app must
+        // be reachable only through the proxy (bound to localhost or a private network).
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        foreach (var address in known) options.KnownProxies.Add(IPAddress.Parse(address));
+        foreach (var network in networks) options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
     });
 builder.Services.AddControllersWithViews(options =>
 {
@@ -216,6 +220,8 @@ builder.Services.AddControllersWithViews(options =>
     // Child mode locks the parent area on the server, not only in the page scripts.
     options.Filters.AddService<ChildModeFilter>();
     options.Filters.Add(new UnreadableFormFilter());
+    options.Conventions.Add(new WriteRateLimitConvention());
+    options.ModelBinderProviders.Insert(0, new FormBoolBinderProvider());
     // Text is trimmed before validation, and validation messages are in Vietnamese (BUG-057, BUG-059).
     options.ModelBinderProviders.Insert(0, new SafeLearnKids.Web.Services.TrimmedStringBinderProvider());
     SafeLearnKids.Web.Services.VietnameseValidationMetadata.Use(options);
@@ -289,8 +295,19 @@ app.Use(async (context, next) =>
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/uploads"), branch => branch.UseStaticFiles());
 // Authentication runs before the upload files so lesson uploads (including a family's private PDFs) need a signed-in account.
 app.UseAuthentication();
+// Files are not endpoints, so the policies above do not reach them; each one costs a permission check in SQL (QA-24).
+var uploadLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetFixedWindowLimiter(Visitor(context),
+    _ => new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = security.RateLimitPermitLimit * 60, Window = TimeSpan.FromSeconds(security.RateLimitWindowSeconds), QueueLimit = 0, AutoReplenishment = true
+    }));
 app.Use(async (context, next) =>
 {
+    if (context.Request.Path.StartsWithSegments("/uploads") && !uploadLimiter.AttemptAcquire(context).IsAcquired)
+    {
+        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        return;
+    }
     if (context.Request.Path.StartsWithSegments("/uploads") && !await UploadAccess.AllowedAsync(context))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -333,3 +350,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+// Who a limit counts for: the account, or the address of someone not signed in.
+static string Visitor(HttpContext context) =>
+    context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown";

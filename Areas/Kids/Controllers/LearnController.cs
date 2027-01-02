@@ -381,6 +381,12 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
         if (Db is not { } db) return NoContent();
         if (await KidAsync(cancellationToken) is not { } kid) return Unauthorized();
         if (!await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.Id == id, cancellationToken)) return NotFound();
+        // Once today's time is used up a late report starts nothing: no activity, no assignment in progress (QA-15).
+        if (await StudyTimeService.StatusAsync(db, kid.Id, cancellationToken) is { Allowed: false } closed)
+        {
+            await StudyTimeService.EndSessionAsync(db, kid.Id, "TimeUp", cancellationToken);
+            return Json(new { left = closed.RemainingMinutes, allowed = false, breakDue = false, badges = Array.Empty<string>() });
+        }
         var activity = await StartAsync(db, kid, id, cancellationToken);
         // The server decides how much counts (at most a minute, and no more than the real time since the last report).
         var (breakDue, counted) = await StudyTimeService.AddAsync(db, kid.Id, seconds, cancellationToken);
@@ -507,6 +513,8 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
     public async Task<IActionResult> Submit(long attemptId, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // Only a form carries an answer sheet; anything else has no Request.Form to read (QA-09).
+        if (!Request.HasFormContentType) return BadRequest();
         if (await KidAsync(cancellationToken) is not { } kid) return RedirectToAction(nameof(Picker));
         // A double tap on "Nộp bài" sends two posts: the second waits and finds the attempt handed in (BUG-045).
         using var gate = await KeyedGate.EnterAsync($"kid:{kid.Id}", cancellationToken);
@@ -522,7 +530,9 @@ public class LearnController(KidContext kids, ParentSettings settings, Microsoft
                 chosen[questionId] = optionId;
         var late = QuizService.LimitFor(attempt, quiz.TimeLimitSec) is { } limit && (DateTime.UtcNow - attempt.StartedAt).TotalSeconds > limit + QuizRules.GraceSeconds;
         await QuizService.GradeAsync(db, attempt, quiz.PassPercent, chosen, discard: late, cancellationToken);
-        await CompleteAssignmentAsync(db, kid, attempt, quiz.Title, cancellationToken);
+        // Handed in after the clock ran out, the answers were not counted: like an attempt closed by the clock it does not
+        // finish the assignment, so the child can do it again (QA-16).
+        if (!late) await CompleteAssignmentAsync(db, kid, attempt, quiz.Title, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

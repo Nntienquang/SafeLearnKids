@@ -22,7 +22,7 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
         if (Db is not { } db) return View("SqlOnly");
         status ??= "open";
         // Reports about a family's private lesson stay with that family (they see them in History).
-        var query = db.ContentReports.AsNoTracking().Where(item => item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved);
+        var query = db.ContentReports.AsNoTracking().Where(ReportScope.ForAdmins);
         query = status switch
         {
             "open" => query.Where(item => item.Status == ReportStatus.Open || item.Status == ReportStatus.InReview),
@@ -44,7 +44,7 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
         {
             Status = status,
             Pages = pages,
-            Counts = await db.ContentReports.Where(item => item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved).GroupBy(item => item.Status).Select(group => new { group.Key, Count = group.Count() })
+            Counts = await db.ContentReports.Where(ReportScope.ForAdmins).GroupBy(item => item.Status).Select(group => new { group.Key, Count = group.Count() })
                 .ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken),
             Rows = rows.Select(item => new AdminReportRow(item.Id, item.Lesson ?? item.Video ?? "Nội dung đã xóa", item.LessonId, item.SourceVideoId, item.VideoKey,
                 item.Reason, item.Comment, item.Status, item.Resolution, item.Child is null ? $"Phụ huynh · {item.Parent}" : $"Bé {item.Child} · {item.Parent}",
@@ -56,8 +56,8 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
     public async Task<IActionResult> Handle(int id, [FromForm] string? action, [FromForm] string? resolution, [FromForm] string? rowVersion, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
-        var report = await db.ContentReports.Include(item => item.ChildProfile).Include(item => item.Lesson).Include(item => item.SourceVideo)
-            .FirstOrDefaultAsync(item => item.Id == id && (item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved), cancellationToken);
+        var report = await db.ContentReports.Where(ReportScope.ForAdmins).Include(item => item.ChildProfile).Include(item => item.Lesson).Include(item => item.SourceVideo)
+            .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (report is null) return NotFound();
         resolution = string.IsNullOrWhiteSpace(resolution) ? null : resolution.Trim();
         if (report.Status is ReportStatus.Resolved or ReportStatus.Dismissed) return Back("Báo cáo này đã được xử lý.");
@@ -76,6 +76,10 @@ public class ReportsController(UserManager<ApplicationUser> users, AccountActivi
                 video.ReviewedById = ActorId;
                 video.ReviewedAt = DateTime.UtcNow;
                 removed = "video";
+            }
+            else if (report.Lesson is { OwnerParentId: not null, ShareStatus: null })
+            {
+                // Its family already took it back: nothing is left to remove from the community.
             }
             else if (report.Lesson is { OwnerParentId: not null } shared)
             {

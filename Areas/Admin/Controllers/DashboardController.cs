@@ -43,8 +43,7 @@ public class DashboardController(IServiceProvider services) : Controller
             ApprovedVideos = await db.SourceVideos.CountAsync(video => video.Status == "Approved", cancellationToken),
             Today = todayMetric,
             Trend = trend,
-            OpenReports = await db.ContentReports.CountAsync(report => (report.Status == ReportStatus.Open || report.Status == ReportStatus.InReview)
-                && (report.Lesson == null || report.Lesson.OwnerParentId == null || report.Lesson.ShareStatus == LessonAccess.Approved), cancellationToken),
+            OpenReports = await db.ContentReports.Where(ReportScope.ForAdmins).CountAsync(report => report.Status == ReportStatus.Open || report.Status == ReportStatus.InReview, cancellationToken),
             PendingSources = await db.ContentSources.CountAsync(source => source.Status == "Suggested", cancellationToken),
             PendingVideos = await db.SourceVideos.CountAsync(video => video.Status == "Pending", cancellationToken),
             PendingQuestions = await db.Questions.CountAsync(question => question.Status == QuestionStatus.InReview, cancellationToken),

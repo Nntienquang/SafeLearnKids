@@ -165,7 +165,7 @@ public static class ProgressService
                     .Select(item => new { item.Id, item.LessonId, item.Lesson.Title, item.IsRequired, Published = item.Lesson.Status == LessonStatus.Published }).ToList()
             }).ToListAsync(cancellationToken);
         var done = await CompletedLessonsAsync(db, kidId, cancellationToken);
-        return rows.Where(row => row.Followed is not null || row.Items.Count > 0).Select(row =>
+        return rows.Where(row => row.Followed is not null || row.Items.Any(item => item.Published)).Select(row =>
         {
             // Lessons that are no longer published are left out of the steps.
             var items = row.Items.Where(item => item.Published).ToList();
@@ -250,34 +250,26 @@ public static class ProgressService
     // US-46: questions whose latest answer by this child was wrong (or left empty), still in use.
     public static async Task<IReadOnlyList<ReviewQuestion>> ReviewAsync(SafeLearnDbContext db, int kidId, CancellationToken cancellationToken)
     {
-        var answers = await db.QuizAttemptAnswers.AsNoTracking()
-            .Where(item => item.Attempt.ChildProfileId == kidId && item.Attempt.SubmittedAt != null)
-            .Select(item => new { item.QuestionId, item.QuizId, item.IsCorrect, item.SelectedOptionId, item.AttemptId, item.AnsweredAt, item.Attempt.SubmittedAt })
-            .ToListAsync(cancellationToken);
-        // The latest answer is the one handed in last, not the attempt with the highest id (BUG-044).
-        var wrong = answers.GroupBy(item => item.QuestionId)
-            .Select(group => group.OrderByDescending(item => item.SubmittedAt).ThenByDescending(item => item.AttemptId).First())
-            .Where(item => !item.IsCorrect).OrderByDescending(item => item.AnsweredAt).Take(ReviewLimit).ToList();
-        if (wrong.Count == 0) return [];
-        var ids = wrong.Select(item => item.QuestionId).ToList();
-        // Only questions of lessons the family may still open: a community lesson taken down, or one gone back to draft,
-        // stops showing its questions here (BUG-044).
         var parentId = await db.ChildProfiles.Where(item => item.Id == kidId).Select(item => item.ParentId).FirstOrDefaultAsync(cancellationToken) ?? "";
-        var questions = await db.Questions.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Status == QuestionStatus.Published
-                && item.Lesson.Status == LessonStatus.Published
-                && (item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved || item.Lesson.OwnerParentId == parentId))
+        var answers = db.QuizAttemptAnswers.AsNoTracking().Where(item => item.Attempt.ChildProfileId == kidId && item.Attempt.SubmittedAt != null);
+        // All in SQL: the history is not read into memory (QA-25), and the limit is applied last, to questions that can be
+        // shown, so hidden ones do not take the places of others (QA-27).
+        // The latest answer is the one handed in last, not the attempt with the highest id (BUG-044). Only questions of
+        // lessons the family may still open: a community lesson taken down, or one gone back to draft, stops showing (BUG-044).
+        var rows = await answers.Where(item => !item.IsCorrect
+                && !answers.Any(later => later.QuestionId == item.QuestionId && (later.Attempt.SubmittedAt > item.Attempt.SubmittedAt
+                    || later.Attempt.SubmittedAt == item.Attempt.SubmittedAt && later.AttemptId > item.AttemptId))
+                && item.Question.Status == QuestionStatus.Published && item.Question.Lesson.Status == LessonStatus.Published
+                && (item.Question.Lesson.OwnerParentId == null || item.Question.Lesson.ShareStatus == LessonAccess.Approved || item.Question.Lesson.OwnerParentId == parentId))
+            .OrderByDescending(item => item.AnsweredAt).ThenByDescending(item => item.Id).Take(ReviewLimit)
             .Select(item => new
             {
-                item.Id, item.Text, item.Explanation, Lesson = item.Lesson.Title, item.LessonId, item.KidExplanation,
-                Options = item.QuestionOptions.OrderBy(option => option.SortOrder).ThenBy(option => option.Id).Select(option => new QuizOptionView(option.Id, option.Text)).ToList()
+                item.QuestionId, item.Question.Text, item.Question.Explanation, Quiz = item.Quiz.Title, item.QuizId, Lesson = item.Question.Lesson.Title,
+                item.SelectedOptionId, item.AnsweredAt, item.Question.LessonId, item.Question.KidExplanation,
+                Options = item.Question.QuestionOptions.OrderBy(option => option.SortOrder).ThenBy(option => option.Id).Select(option => new QuizOptionView(option.Id, option.Text)).ToList()
             }).ToListAsync(cancellationToken);
-        var quizIds = wrong.Select(item => item.QuizId).Distinct().ToList();
-        var quizzes = await db.Quizzes.AsNoTracking().Where(item => quizIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, item => item.Title, cancellationToken);
-        return wrong.Select(item => (item, question: questions.FirstOrDefault(row => row.Id == item.QuestionId)))
-            .Where(pair => pair.question is not null)
-            .Select(pair => new ReviewQuestion(pair.question!.Id, pair.question.Text, pair.question.Explanation, quizzes.GetValueOrDefault(pair.item.QuizId, ""),
-                pair.item.QuizId, pair.question.Lesson, pair.question.Options, pair.item.SelectedOptionId, pair.item.AnsweredAt,
-                pair.question.LessonId, pair.question.KidExplanation)).ToList();
+        return rows.Select(row => new ReviewQuestion(row.QuestionId, row.Text, row.Explanation, row.Quiz, row.QuizId, row.Lesson, row.Options,
+            row.SelectedOptionId, row.AnsweredAt, row.LessonId, row.KidExplanation)).ToList();
     }
 
     // Adaptive review: the lessons behind the questions the child last got wrong, most wrong first, limited to lessons

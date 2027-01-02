@@ -33,6 +33,7 @@ PASSWORD = f"QaTest1{RUN}"
 CODES = (f"QA{RUN[:8].upper()}", f"QB{RUN[:8].upper()}")
 PNG = bytes.fromhex("89504E470D0A1A0A0000000D4948445200000001000000010802000000907753DE0000000C49444154789C63F8CFC0000003010100C9FE92EF0000000049454E44AE426082")
 files = []
+REPORT = "7d96869"
 
 
 def free_url():
@@ -302,7 +303,7 @@ def main():
             if url.startswith("/uploads/"):
                 (smoke.ROOT / "wwwroot" / url.lstrip("/")).unlink(missing_ok=True)
         check(sql(f"SELECT COUNT(*) FROM dbo.Users WHERE Email IN ({emails});") == "0", "generated data is cleaned up")
-    print(f"RESULT {smoke.checks}/{smoke.checks} passed (QA report 7d96869)")
+    print(f"RESULT {smoke.checks}/{smoke.checks} passed (QA report {REPORT})")
 
 
 if __name__ == "__main__":

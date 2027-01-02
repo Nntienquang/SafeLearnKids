@@ -22,7 +22,9 @@ public static class UploadAccess
         // In child mode a file opens exactly when its lesson does, so a family's own draft stays closed to the child (FIX-03).
         var kids = context.RequestServices.GetRequiredService<KidContext>();
         if (await kids.InChildModeAsync(context.RequestAborted))
+            // ... and only while the lesson pages are open to the child: not once today's time is used up (QA-05).
             return await kids.CurrentAsync(context.RequestAborted) is { } kid
+                && (await StudyTimeService.StatusAsync(db, kid.Id, context.RequestAborted)).Allowed
                 && await KidContext.Openable(db, kid).AnyAsync(lesson => lesson.LessonContents.Any(content => content.FileUrl == url), context.RequestAborted);
         // A family sees its own lessons' files (any status) and the files of published lessons open to everyone.
         return await db.LessonContents.AsNoTracking().AnyAsync(content => content.FileUrl == url

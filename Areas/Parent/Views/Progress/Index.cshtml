@@ -99,7 +99,7 @@
                 <div class="grow" style="min-width:200px"><div class="b">@path.Name</div><div class="muted" style="font-size:12.5px">@path.Subject · Lớp @path.Grade@(path.Description is null ? "" : " · " + path.Description)</div></div>
                 @if (path.ChildPathId is not null)
                 {
-                    <span class="chip @PathStatus.Tone(path.Status)">@PathStatus.Label(path.Status) · @path.Done/@path.Required</span>
+                    <span class="chip @PathStatus.Tone(path.Status)">@PathStatus.Label(path.Status) · @(path.Total == 0 ? "tạm chưa có bài" : $"{path.Done}/{path.Total}")</span>
                     <form asp-action="Stop" asp-route-child="@Model.Child.Id" asp-route-pathId="@path.Id" method="post"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Bỏ lộ trình @path.Name">Bỏ</button></form>
                 }
                 else

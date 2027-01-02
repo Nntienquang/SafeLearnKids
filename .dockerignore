@@ -9,6 +9,7 @@
 .env.*
 !.env.example
 App_Data/
+certs/
 wwwroot/uploads/
 wwwroot/lib/
 **/__pycache__/

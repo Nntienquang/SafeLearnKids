@@ -14,6 +14,7 @@ stamp=$(date +%F-%H%M)
 project=$(docker compose config --format json 2>/dev/null | grep -o '"name": *"[^"]*"' | head -n1 | sed 's/.*"\([^"]*\)"$/\1/')
 project=${project:-safelearnkids}
 mkdir -p backups
+chmod 700 backups
 
 echo "[$stamp] database"
 # The password goes in the environment of the command inside the container, never on a command line (BUG-088).
@@ -23,8 +24,9 @@ docker compose exec -T -e SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" db /opt/mssql-tool
 docker compose cp "db:/var/opt/mssql/backup-$stamp.bak" "backups/hoctapchotre-$stamp.bak"
 
 echo "[$stamp] uploads and keys"
-docker run --rm -v "${project}_uploads:/data:ro" -v "$PWD/backups:/out" alpine tar czf "/out/uploads-$stamp.tgz" -C /data .
-docker run --rm -v "${project}_appdata:/data:ro" -v "$PWD/backups:/out" alpine tar czf "/out/appdata-$stamp.tgz" -C /data .
+# The archive comes out through this shell, so the file belongs to this user and is private from its first byte (QA-22).
+docker run --rm -v "${project}_uploads:/data:ro" alpine tar czf - -C /data . > "backups/uploads-$stamp.tgz"
+docker run --rm -v "${project}_appdata:/data:ro" alpine tar czf - -C /data . > "backups/appdata-$stamp.tgz"
 
 # With BACKUP_PASSPHRASE in .env each file is encrypted (gpg AES-256) and the plain copy removed.
 BACKUP_PASSPHRASE=$(env_value BACKUP_PASSPHRASE || true)
@@ -36,7 +38,7 @@ if [ -n "$BACKUP_PASSPHRASE" ]; then
 else
     echo "[$stamp] warning: BACKUP_PASSPHRASE is not set, backups are not encrypted"
 fi
-chmod 600 backups/*-"$stamp".* 2>/dev/null || true
+chmod 600 backups/*-"$stamp".*
 
 find backups -type f \( -name '*.bak' -o -name '*.tgz' -o -name '*.gpg' \) -mtime +14 -delete
 echo "[$stamp] done"

@@ -377,10 +377,11 @@ public class CatalogController(
     public async Task<IActionResult> DeleteContent(int id, int contentId, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // Status, count and delete in one serializable transaction, so neither two deletes at once nor a publish at the same
+        // moment can leave a published lesson empty.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         var status = await LessonAccess.Standard(db).Where(item => item.Id == id).Select(item => item.Status).FirstOrDefaultAsync(cancellationToken);
         if (status is null) return NotFound();
-        // Count and delete in one serializable transaction, so two deletes at once cannot empty a published lesson.
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         var content = await db.LessonContents.FirstOrDefaultAsync(item => item.Id == contentId && item.LessonId == id, cancellationToken);
         if (content is null) return NotFound();
         if (status == LessonStatus.Published && await db.LessonContents.CountAsync(item => item.LessonId == id, cancellationToken) <= 1)

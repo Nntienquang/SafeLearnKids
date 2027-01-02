@@ -57,10 +57,25 @@ public static class ImageMetadata
             if (marker is >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC))
                 sized = Fits(BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at + 7, 2)), BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at + 5, 2)));
             // The image data must be there and reach the end marker; phones may add data after it.
-            if (marker == 0xDA) return sized && bytes.AsSpan(at + 2 + length).LastIndexOf<byte>([0xFF, 0xD9]) > 0;
+            if (marker == 0xDA) return sized && JpegEnd(bytes, at) > at + 2 + length + 2;
             at += 2 + length;
         }
         return false;
+    }
+
+    // Where the image that starts with the scan at "at" ends (just after its end marker), or -1. Inside a scan FF is
+    // followed by 00 or a restart marker; anything else is the next segment (more tables or scans) or the end.
+    private static int JpegEnd(byte[] bytes, int at)
+    {
+        while (at + 4 <= bytes.Length)
+        {
+            var scan = bytes[at + 1] == 0xDA;
+            at += 2 + BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(at + 2, 2));
+            if (scan) while (at + 1 < bytes.Length && !(bytes[at] == 0xFF && bytes[at + 1] is not (0x00 or >= 0xD0 and <= 0xD7 or 0xFF))) at++;
+            if (at + 1 >= bytes.Length || bytes[at] != 0xFF) return -1;
+            if (bytes[at + 1] == 0xD9) return at + 2;
+        }
+        return -1;
     }
 
     private static bool PngComplete(byte[] bytes)
@@ -103,7 +118,17 @@ public static class ImageMetadata
             var size = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4, 4)));
             if (at + 8 + (long)size > bytes.Length) return false;
             var type = System.Text.Encoding.ASCII.GetString(bytes, at, 4);
-            if (type is "VP8 " or "VP8L" or "ANMF" && size > 10) return true;
+            // The size is read from the image data itself (QA-18): a frame tag and start code (VP8), a signature (VP8L), or a
+            // canvas (VP8X) followed by the frames.
+            var data = bytes.AsSpan(at + 8, size);
+            if (type == "VP8 ")
+                return size > 10 && (data[0] & 1) == 0 && data[3..6].SequenceEqual<byte>([0x9D, 0x01, 0x2A])
+                    && ((data[0] | data[1] << 8 | data[2] << 16) >> 5) is > 0 and var part && part + 10 <= size
+                    && Fits(BinaryPrimitives.ReadUInt16LittleEndian(data[6..]) & 0x3FFF, BinaryPrimitives.ReadUInt16LittleEndian(data[8..]) & 0x3FFF);
+            if (type == "VP8L")
+                return size > 5 && data[0] == 0x2F && BinaryPrimitives.ReadUInt32LittleEndian(data[1..]) is var bits && Fits((bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1);
+            if (type == "VP8X" && (size < 10 || !Fits((data[4] | data[5] << 8 | data[6] << 16) + 1L, (data[7] | data[8] << 8 | data[9] << 16) + 1L))) return false;
+            if (type == "ANMF") return size > 24 && data[16..19].SequenceEqual("VP8"u8) | data[16..20].SequenceEqual("ALPH"u8);
             at += 8 + size + (size & 1);
         }
         return false;
@@ -123,8 +148,11 @@ public static class ImageMetadata
             if (marker == 0xFF) { at++; continue; } // fill byte
             if (marker == 0xDA)
             {
-                // Start of scan: the compressed image and everything after it is kept as is.
-                output.Write(bytes, at, bytes.Length - at);
+                // Start of scan: the compressed image is kept as is, up to its end. What a phone or anyone else added
+                // after it (a second picture, a video, other data) is not part of the picture (QA-18).
+                var end = JpegEnd(bytes, at);
+                if (end < 0) return null;
+                output.Write(bytes, at, end - at);
                 return output.ToArray();
             }
             if (marker is 0x01 or >= 0xD0 and <= 0xD7)

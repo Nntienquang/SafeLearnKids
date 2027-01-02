@@ -52,6 +52,7 @@ public sealed class ChildProfileService(IServiceProvider services)
     public async Task<ChildSaveResult> CreateAsync(string parentId, ChildProfileInput input, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return new(null, SaveFailed);
+        input.Name = VisibleText.Clean(input.Name) ?? "";
         if (Validate(input) is { } error) return new(null, error);
         if (!input.Consent) return new(null, "Ba mẹ cần đồng ý chính sách dữ liệu trẻ em để tạo hồ sơ cho bé.");
         var name = input.Name.Trim();
@@ -91,6 +92,7 @@ public sealed class ChildProfileService(IServiceProvider services)
     public async Task<ChildSaveResult> UpdateAsync(string parentId, int id, ChildProfileInput input, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return new(null, SaveFailed);
+        input.Name = VisibleText.Clean(input.Name) ?? "";
         if (Validate(input) is { } error) return new(null, error);
         var child = await db.ChildProfiles.Include(item => item.ChildSubjects)
             .FirstOrDefaultAsync(item => item.Id == id && item.ParentId == parentId && item.IsActive, cancellationToken);
@@ -161,6 +163,7 @@ public sealed class ChildProfileService(IServiceProvider services)
 
     private static string? Validate(ChildProfileInput input)
     {
+        if (input.Name.Length == 0) return "Nhập tên của bé.";
         if (input.Subjects.Count == 0) return "Cần ít nhất 1 môn.";
         return input.BirthYear is { } year && (year < MinBirthYear || year > DateTime.UtcNow.Year) ? "Năm sinh không hợp lệ." : null;
     }
