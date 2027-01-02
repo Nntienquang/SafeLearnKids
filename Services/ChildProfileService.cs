@@ -114,7 +114,18 @@ public sealed class ChildProfileService(IServiceProvider services)
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            return new(ToRow(id, name, input.Cls, input.BirthYear, chosen.Keys) with { Search = child.AllowSearch }, null);
+            // An assigned lesson stays open outside the child's grade and subjects on purpose; say so when a change leaves
+            // some behind, so the parent can cancel them (NEW-01).
+            var subjectIds = chosen.Values.ToList();
+            var outside = await db.Assignments.CountAsync(item => item.ChildProfileId == id
+                && (item.Status == AssignmentStatus.Assigned || item.Status == AssignmentStatus.InProgress)
+                && (item.Lesson != null && (item.Lesson.GradeLevelId != gradeId || !subjectIds.Contains(item.Lesson.SubjectId))
+                    || item.Quiz != null && (item.Quiz.Lesson.GradeLevelId != gradeId || !subjectIds.Contains(item.Quiz.Lesson.SubjectId))), cancellationToken);
+            return new(ToRow(id, name, input.Cls, input.BirthYear, chosen.Keys) with
+            {
+                Search = child.AllowSearch,
+                Notice = outside == 0 ? null : $"{name} vẫn mở được {outside} bài ba mẹ đã giao ngoài lớp hoặc môn đang chọn. Hủy giao ở trang bài học nếu không muốn."
+            }, null);
         }
         catch (DbUpdateException exception) when (SqlError(exception) is 2601 or 2627)
         {
@@ -126,14 +137,26 @@ public sealed class ChildProfileService(IServiceProvider services)
     public async Task<ChildSaveResult> DeleteAsync(string parentId, int id, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return new(null, SaveFailed);
-        var children = await db.ChildProfiles.Where(child => child.ParentId == parentId && child.IsActive).ToListAsync(cancellationToken);
-        if (children.FirstOrDefault(child => child.Id == id) is not { } target) return new(null, null, NotFound: true);
-        if (children.Count < 2) return new(null, "Cần giữ ít nhất 1 hồ sơ.");
-        // SQL cascades the delete to the child's subjects and learning data; consents only point at the child, so remove them here.
-        db.UserConsents.RemoveRange(db.UserConsents.Where(item => item.ChildProfileId == id && item.UserId == parentId));
-        db.ChildProfiles.Remove(target);
-        await db.SaveChangesAsync(cancellationToken);
-        return new(null, null);
+        try
+        {
+            // Serializable, like CreateAsync: two deletes at once cannot both see "2 children" and remove the last one.
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var children = await db.ChildProfiles.Where(child => child.ParentId == parentId && child.IsActive).ToListAsync(cancellationToken);
+            if (children.FirstOrDefault(child => child.Id == id) is not { } target) return new(null, null, NotFound: true);
+            if (children.Count < 2) return new(null, "Cần giữ ít nhất 1 hồ sơ.");
+            // SQL cascades the delete to the child's subjects and learning data; consents only point at the child, so remove them here.
+            db.UserConsents.RemoveRange(db.UserConsents.Where(item => item.ChildProfileId == id && item.UserId == parentId));
+            db.ChildProfiles.Remove(target);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new(null, null);
+        }
+        catch (Exception exception) when (SqlError(exception) is 1205)
+        {
+            // The other delete won the race; this one is refused rather than leaving the family with no profile.
+            db.ChangeTracker.Clear();
+            return new(null, "Cần giữ ít nhất 1 hồ sơ.");
+        }
     }
 
     private static string? Validate(ChildProfileInput input)

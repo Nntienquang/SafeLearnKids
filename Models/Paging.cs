@@ -17,6 +17,7 @@ public static class Paging
     // A page number out of range (0, negative, past the end, typed by hand) lands on the nearest real page.
     public static PageInfo Of(int total, int page, int size = PageSize)
     {
+        if (size <= 0) size = PageSize;
         var pages = Math.Max(1, (int)Math.Ceiling(total / (double)size));
         return new PageInfo(Math.Clamp(page, 1, pages), pages, total, size);
     }

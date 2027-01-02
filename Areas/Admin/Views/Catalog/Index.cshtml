@@ -6,7 +6,7 @@
     ViewData["Nav"] = "catalog";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Nội dung""");
     ViewData["Heading"] = """Môn học và bài học""";
-    ViewData["Sub"] = """Danh mục môn theo lớp, bài học, nội dung và nhãn (US-11 đến US-14).""";
+    ViewData["Sub"] = """Danh mục môn theo lớp, bài học, nội dung và nhãn.""";
     var filter = new Dictionary<string, string?>
     {
         ["subject"] = Model.Subject?.ToString(), ["grade"] = Model.Grade?.ToString(), ["status"] = Model.Status,

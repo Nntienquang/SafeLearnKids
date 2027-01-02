@@ -65,7 +65,7 @@ public class CatalogController(
     {
         if (Db is not { } db) return View("SqlOnly");
         model.Id = null;
-        var code = model.Code.Trim().ToUpperInvariant();
+        var code = (model.Code ?? string.Empty).Trim().ToUpperInvariant(); // empty boxes bind as null (FIX-01)
         await ValidateSubjectAsync(db, model, code, null, cancellationToken);
         if (!ModelState.IsValid) return View("SubjectForm", model);
 
@@ -305,6 +305,7 @@ public class CatalogController(
     }
 
     [HttpPost("admin-lesson/{id:int}/contents")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     [RequestSizeLimit(LessonFileStorage.MaxRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = LessonFileStorage.MaxRequestBytes)]
     public async Task<IActionResult> AddContent(int id, LessonContentInput input, IFormFile? file, CancellationToken cancellationToken)
@@ -315,6 +316,8 @@ public class CatalogController(
         if (!ModelState.IsValid) return Refuse(id, ModelState.Values.SelectMany(entry => entry.Errors).First().ErrorMessage);
         var title = string.IsNullOrWhiteSpace(input.Title) ? null : input.Title.Trim();
         var content = new LessonContent { LessonId = id, ContentKind = input.Kind, Title = title };
+        // Read before the file is stored, so a failed query cannot leave a file behind (NEW-06).
+        content.SortOrder = (await db.LessonContents.Where(item => item.LessonId == id).MaxAsync(item => (int?)item.SortOrder, cancellationToken) ?? 0) + 1;
         switch (input.Kind)
         {
             case "Reading":
@@ -337,7 +340,6 @@ public class CatalogController(
             default:
                 return Refuse(id, "Loại nội dung không hợp lệ.");
         }
-        content.SortOrder = (await db.LessonContents.Where(item => item.LessonId == id).MaxAsync(item => (int?)item.SortOrder, cancellationToken) ?? 0) + 1;
         db.LessonContents.Add(content);
         lesson.UpdatedAt = DateTime.UtcNow;
         if (!await SaveAsync(db, cancellationToken))
@@ -354,6 +356,8 @@ public class CatalogController(
     public async Task<IActionResult> MoveContent(int id, int contentId, [FromForm] bool up, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // Only the admins' own lessons: a family lesson is edited by its family, never from here.
+        if (!await LessonAccess.Standard(db).AnyAsync(item => item.Id == id, cancellationToken)) return NotFound();
         var items = await db.LessonContents.Where(item => item.LessonId == id).OrderBy(item => item.SortOrder).ThenBy(item => item.Id).ToListAsync(cancellationToken);
         var index = items.FindIndex(item => item.Id == contentId);
         if (index < 0) return NotFound();
@@ -373,14 +377,18 @@ public class CatalogController(
     public async Task<IActionResult> DeleteContent(int id, int contentId, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        var status = await LessonAccess.Standard(db).Where(item => item.Id == id).Select(item => item.Status).FirstOrDefaultAsync(cancellationToken);
+        if (status is null) return NotFound();
+        // Count and delete in one serializable transaction, so two deletes at once cannot empty a published lesson.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         var content = await db.LessonContents.FirstOrDefaultAsync(item => item.Id == contentId && item.LessonId == id, cancellationToken);
         if (content is null) return NotFound();
-        var status = await LessonAccess.Standard(db).Where(item => item.Id == id).Select(item => item.Status).FirstAsync(cancellationToken);
-        if (status == LessonStatus.Published && await db.LessonContents.CountAsync(item => item.LessonId == id, cancellationToken) == 1)
+        if (status == LessonStatus.Published && await db.LessonContents.CountAsync(item => item.LessonId == id, cancellationToken) <= 1)
             return Refuse(id, "Bài đang xuất bản cần ít nhất 1 nội dung. Hãy thêm nội dung khác hoặc đưa bài về nháp trước.");
         db.LessonContents.Remove(content);
         await TouchAsync(db, id, cancellationToken);
         if (!await SaveAsync(db, cancellationToken)) return Refuse(id, SaveFailed);
+        await transaction.CommitAsync(cancellationToken);
         files.Delete(content.FileUrl);
         await activity.ContentActionAsync(ActorId, "Lesson", id, "RemoveLessonContent", LessonKind.ContentLabel(content.ContentKind));
         TempData["Info"] = "Đã xóa nội dung.";
@@ -468,11 +476,11 @@ public class CatalogController(
 
     private async Task ValidateSubjectAsync(SafeLearnDbContext db, SubjectFormViewModel model, string code, int? id, CancellationToken cancellationToken)
     {
-        model.Name = model.Name.Trim();
+        model.Name = model.Name?.Trim() ?? string.Empty;
         model.Description = string.IsNullOrWhiteSpace(model.Description) ? null : model.Description.Trim();
         model.Grades = model.Grades.Where(level => level is >= 1 and <= 5).Distinct().Order().ToList();
         if (model.Grades.Count == 0) ModelState.AddModelError(nameof(model.Grades), "Chọn ít nhất 1 lớp.");
-        if (!SubjectCatalog.Colors.ContainsKey(model.ColorKey)) ModelState.AddModelError(nameof(model.ColorKey), "Chọn màu trong danh sách.");
+        if (!SubjectCatalog.Colors.ContainsKey(model.ColorKey ?? string.Empty)) ModelState.AddModelError(nameof(model.ColorKey), "Chọn màu trong danh sách.");
         if (SubjectCatalog.Icons.All(item => item.Key != model.IconKey)) ModelState.AddModelError(nameof(model.IconKey), "Chọn biểu tượng trong danh sách.");
         if (id is null && ModelState.GetFieldValidationState(nameof(model.Code)) != Microsoft.AspNetCore.Mvc.ModelBinding.ModelValidationState.Invalid)
         {
@@ -495,7 +503,7 @@ public class CatalogController(
 
     private async Task<int?> ValidateLessonAsync(SafeLearnDbContext db, LessonFormViewModel model, IReadOnlyList<string> tags, CancellationToken cancellationToken)
     {
-        model.Title = model.Title.Trim();
+        model.Title = model.Title?.Trim() ?? string.Empty;
         model.Summary = string.IsNullOrWhiteSpace(model.Summary) ? null : model.Summary.Trim();
         if (!LessonKind.Types.Contains(model.LessonType)) ModelState.AddModelError(nameof(model.LessonType), "Chọn loại bài trong danh sách.");
         if (tags.Count > MaxTags) ModelState.AddModelError(nameof(model.Tags), $"Tối đa {MaxTags} nhãn.");
@@ -568,8 +576,9 @@ public class CatalogController(
 
     private static async Task TouchAsync(SafeLearnDbContext db, int id, CancellationToken cancellationToken)
     {
-        var lesson = await LessonAccess.Standard(db).FirstAsync(item => item.Id == id, cancellationToken);
-        lesson.UpdatedAt = DateTime.UtcNow;
+        // A lesson deleted in the meantime: the following save reports it (BUG-049).
+        var lesson = await LessonAccess.Standard(db).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (lesson is not null) lesson.UpdatedAt = DateTime.UtcNow;
     }
 
     private async Task<IActionResult> FinishLessonAsync(SafeLearnDbContext db, Lesson lesson, string action, string message, string? detail, CancellationToken cancellationToken)

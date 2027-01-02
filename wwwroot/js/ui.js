@@ -10,11 +10,13 @@ window.UI=UI;
 UI.guard=function(){
   if(window.SL_USER){ /* server mode: [Authorize] already enforced */
     if(AREA==='kids'&&PAGE!=='kids-picker'&&PAGE!=='kids-exit'&&!S.get().kidsChild){location.replace('/kids-picker');return false;}
-    if(AREA==='parent'&&PAGE!=='onboarding'&&!S.get().children.length){location.replace('/onboarding');return false;}
+    /* Account pages work without a child profile; only child-centred pages send a new parent to onboarding (BUG-055). */
+    var free=['onboarding','settings-sql','privacy-sql','notifications-sql','ai-settings-sql','ai-checkout-sql','pin-sql'];
+    if(AREA==='parent'&&free.indexOf(PAGE)<0&&!S.get().children.length){location.replace('/onboarding');return false;}
     return true;}
   var s=S.get().session;
   var need=AREA==='parent'||AREA==='kids'?'parent':AREA==='admin'?'admin':null;
-  if(need&&(!s||s.role!==need)){location.replace('/login?next='+encodeURIComponent(location.pathname.split('/').pop()+location.search));return false;}
+  if(need&&(!s||s.role!==need)){location.replace('/login?returnUrl='+encodeURIComponent(location.pathname+location.search));return false;}
   if(AREA==='parent'&&PAGE!=='onboarding'&&!S.get().children.length){location.replace('/onboarding');return false;}
   if(AREA==='kids'&&PAGE!=='kids-picker'&&PAGE!=='kids-exit'&&!S.get().kidsChild){location.replace('/kids-picker');return false;}
   return true;
@@ -48,15 +50,15 @@ UI.modal=function(o){
     ov.innerHTML='<div class="sl-modal"><div class="sl-row" style="gap:12px;margin-bottom:6px"><span class="ib t-'+(o.tone||'r')+'"><i class="ic ic-'+(o.icon||'alert')+'"></i></span><div class="card-t">'+S.esc(o.title)+'</div></div>'+
       (o.text?'<p class="sub" style="margin:10px 0 0;line-height:1.6">'+S.esc(o.text)+'</p>':'')+(o.html?'<div style="margin-top:14px">'+o.html+'</div>':'')+
       '<div class="sl-row" style="gap:10px;justify-content:flex-end;margin-top:20px"><button type="button" class="sl-btn" data-x="0">'+(o.cancel||'Hủy')+'</button>'+(o.noOk?'':'<button type="button" class="sl-btn '+(o.danger?'sl-btn-d':'sl-btn-p')+'" data-x="1">'+(o.ok||'Đồng ý')+'</button>')+'</div></div>';
-    var prev=document.activeElement;
-    function close(v){ov.remove();document.removeEventListener('keydown',key);if(prev&&prev.focus)prev.focus();res(v);}
-    function key(e){if(e.key==='Escape')close(null);if(e.key==='Tab'){var f=$$('button,input,select,textarea,[tabindex="0"]',ov);if(!f.length)return;var a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus();}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}}
-    var busy=false;
-    ov.addEventListener('click',function(e){if(e.target===ov&&!o.submit)close(null);var b=e.target.closest('[data-x]');if(!b)return;
+    var prev=document.activeElement,busy=false;
+    function close(v){if(busy&&v!==true)return;ov.remove();document.removeEventListener('keydown',key);if(prev&&prev.focus)prev.focus();res(v);}
+    function key(e){if(e.key==='Escape')close(null);if(e.key==='Tab'){var f=$$('a[href],button,input,select,textarea,[tabindex="0"]',ov).filter(function(x){return !x.disabled&&x.type!=='hidden'&&!x.hidden;});if(!f.length)return;var a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus();}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}}
+        ov.addEventListener('click',function(e){if(e.target===ov&&!o.submit)close(null);var b=e.target.closest('[data-x]');if(!b)return;
       /* o.submit keeps the dialog open until it succeeds, so errors stay beside the form. */
-      if(b.dataset.x==='1'&&o.submit){if(busy)return;var r=o.submit(ov);if(r===false)return;busy=b.disabled=true;Promise.resolve(r).then(function(ok){busy=b.disabled=false;if(ok)close(true);});return;}
+      if(b.dataset.x==='1'&&o.submit){if(busy)return;var r=o.submit(ov);if(r===false)return;busy=b.disabled=true;var c=$('[data-x="0"]',ov);if(c)c.disabled=true;Promise.resolve(r).then(function(ok){busy=b.disabled=false;if(c)c.disabled=false;if(ok)close(true);},function(){busy=b.disabled=false;if(c)c.disabled=false;});return;}
       close(b.dataset.x==='1'?(o.value?o.value(ov):true):false);});
-    document.addEventListener('keydown',key);APP.appendChild(ov);var f=$('[data-x="1"],[data-x="0"],input,textarea',ov);f&&f.focus();if(o.ready)o.ready(ov);
+    document.addEventListener('keydown',key);APP.appendChild(ov);/* Focus the first field, else Cancel, so Enter never confirms a delete by accident. */
+    var f=$('input:not([type=hidden]),textarea,select',ov)||$('[data-x="0"]',ov);f&&f.focus();if(o.ready)o.ready(ov);
   });
 };
 UI.confirm=function(o){return UI.modal(o).then(function(v){return v===true;});};
@@ -102,9 +104,12 @@ function enhance(){
   var side=$('.side'),top=$('.top');
   if(side&&top){var h=document.createElement('button');h.type='button';h.className='icbtn hamb';h.setAttribute('aria-label','Mở menu');h.innerHTML='<i class="ic ic-menu"></i>';top.insertBefore(h,top.firstChild);
     var sc=document.createElement('div');sc.className='scrim';APP.appendChild(sc);
-    var tog=function(on){side.classList.toggle('open',on);sc.classList.toggle('on',on);h.setAttribute('aria-expanded',on);};
+    var tog=function(on){var was=side.classList.contains('open');side.classList.toggle('open',on);sc.classList.toggle('on',on);h.setAttribute('aria-expanded',on);
+      /* Focus moves into the drawer when it opens and back to the menu button when it closes (BUG-060). */
+      if(on&&!was){var l=side.querySelector('a[href],button');if(l)l.focus();}else if(!on&&was&&side.contains(document.activeElement))h.focus();};
     h.addEventListener('click',function(){tog(!side.classList.contains('open'));});sc.addEventListener('click',function(){tog(false);});
-    document.addEventListener('keydown',function(e){if(e.key==='Escape')tog(false);});}
+    document.addEventListener('keydown',function(e){if(e.key==='Escape')tog(false);});
+    var mq=window.matchMedia('(max-width:1000px)');var off=function(){if(!mq.matches)tog(false);};if(mq.addEventListener)mq.addEventListener('change',off);else if(mq.addListener)mq.addListener(off);}
   // search box -> input
   var sb=$('.top .search');
   if(sb){var ic=sb.querySelector('.ic').outerHTML,ph=sb.textContent.trim();sb.innerHTML=ic+'<input type="search" aria-label="Tìm kiếm" placeholder="'+S.esc(ph)+'">';
@@ -122,13 +127,23 @@ function enhance(){
   $$('.icbtn .dot').forEach(function(d){d.classList.toggle('hidden',!bell);});
   var pr=S.pendingReqs().length;
   $$('.sl-nav').forEach(function(n){if(/Báo cáo nội dung/.test(n.textContent)){var b=n.querySelector('.sl-badge');if(b){var c=window.SL_OPEN_REPORTS!=null?window.SL_OPEN_REPORTS:S.get().reports.filter(function(r){return r.status==='open';}).length;b.textContent=c;b.classList.toggle('hidden',!c);}}});
+  /* Form errors are announced when they appear (BUG-060). */
+  $$('.err,[data-valmsg-for]').forEach(function(e){if(!e.hasAttribute('aria-live')&&e.getAttribute('role')!=='alert')e.setAttribute('aria-live','polite');});
   // images/icons decorative
-  $$('i.ic').forEach(function(i){i.setAttribute('aria-hidden','true');});
+  $$('i.ic').forEach(function(i){if(i.hasAttribute('aria-label')){i.setAttribute('role','img');return;}i.setAttribute('aria-hidden','true');});
 }
-document.addEventListener('DOMContentLoaded',function(){});
-/* Forms marked data-confirm ask before posting, on every page (admin, parent and child). */
-document.addEventListener('submit',function(e){var f=e.target,sub=e.submitter;if(!f.dataset||!f.dataset.confirm||f.dataset.confirmed)return;e.preventDefault();
-  UI.confirm({title:f.dataset.confirm,text:f.dataset.text,ok:f.dataset.okLabel,danger:f.dataset.danger==='true',icon:'lock'}).then(function(ok){if(!ok)return;f.dataset.confirmed='1';/* requestSubmit keeps the clicked button's name and value (for example decision=approve). */if(sub&&f.requestSubmit)f.requestSubmit(sub);else f.submit();});});
+/* Open <details> menus (child switcher) close on a click outside or Escape (BUG-078). */
+document.addEventListener('click',function(e){$$('details.child-sw-box[open]').forEach(function(d){if(!d.contains(e.target))d.removeAttribute('open');});});
+document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;$$('details.child-sw-box[open]').forEach(function(d){d.removeAttribute('open');var s=d.querySelector('summary');if(s)s.focus();});});
+/* Forms (or a single submit button) marked data-confirm ask before posting, on every page (admin, parent and child).
+   A button's own data-confirm wins over the form's, so only the dangerous button of a form asks. */
+document.addEventListener('submit',function(e){var f=e.target,sub=e.submitter;if(!f.dataset||f.dataset.confirmed)return;
+  var src=sub&&sub.dataset&&sub.dataset.confirm?sub:f;if(!src.dataset.confirm)return;e.preventDefault();
+  UI.confirm({title:src.dataset.confirm,text:src.dataset.text,ok:src.dataset.okLabel,danger:src.dataset.danger==='true',icon:'lock'}).then(function(ok){if(!ok)return;f.dataset.confirmed='1';
+    /* requestSubmit keeps the clicked button's name and value (for example decision=approve); the fallback copies them. */
+    if(sub&&f.requestSubmit)f.requestSubmit(sub);else{if(sub&&sub.name){var h=document.createElement('input');h.type='hidden';h.name=sub.name;h.value=sub.value;f.appendChild(h);}f.submit();}
+    /* Ask again next time (a page restored from the back-forward cache keeps the flag otherwise). */
+    setTimeout(function(){delete f.dataset.confirmed;},0);});});
 UI.ready=function(fn){if(document.readyState!=='loading')fn();else document.addEventListener('DOMContentLoaded',fn);};
 UI.ready(function(){enhance();UI.theme();document.dispatchEvent(new CustomEvent('kl:ui'));});
 matchMedia('(prefers-color-scheme:dark)').addEventListener&&matchMedia('(prefers-color-scheme:dark)').addEventListener('change',function(){UI.theme();});
@@ -140,7 +155,7 @@ q('[data-avatar-clear]').value=state==='clear'?'true':'false';q('[data-avatar-un
 if(state!=='new')q('[data-avatar-file]').value='';if(save)save.hidden=state==='same';
 var s=q('[data-avatar-status]');s.className='ud-hint '+(state==='same'?'muted':'t-note');s.textContent=state==='new'?'Đang xem trước, ảnh chưa được lưu.':state==='clear'?'Ảnh sẽ được gỡ khi bạn lưu.':'JPG, PNG hoặc WebP, tối đa 2 MB.';}
 document.addEventListener('change',function(e){var t=e.target;if(!t.matches||!t.matches('[data-avatar-file]')||!t.files.length)return;var f=t.files[0],p=t.closest('[data-avatar-picker]'),s=p.querySelector('[data-avatar-status]');
-if(['image/jpeg','image/png','image/webp'].indexOf(f.type)<0||f.size>2097152){t.value='';s.className='ud-hint err';s.textContent='Chọn ảnh JPG, PNG hoặc WebP, tối đa 2 MB.';return;}
+if(['image/jpeg','image/png','image/webp'].indexOf(f.type)<0||f.size>2097152){t.value='';avatarPick(p,'same');s.className='ud-hint err';s.textContent='Chọn ảnh JPG, PNG hoặc WebP, tối đa 2 MB.';return;}
 avatarPick(p,'new',URL.createObjectURL(f));});
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-avatar-remove],[data-avatar-undo]');if(b)avatarPick(b.closest('[data-avatar-picker]'),b.hasAttribute('data-avatar-remove')?'clear':'same');});
 })();

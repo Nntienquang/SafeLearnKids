@@ -32,7 +32,7 @@
                 <span class="ib t-p" aria-hidden="true"><i class="ic ic-send"></i></span>
                 <div class="grow" style="min-width:200px">
                     <div class="b">@row.Topic</div>
-                    <div class="muted" style="font-size:12.5px">@row.Subject · Lớp @row.Grade · @row.Parent · @row.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</div>
+                    <div class="muted" style="font-size:12.5px">@row.Subject · Lớp @row.Grade · @row.Parent · @row.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy")</div>
                 </div>
                 <span class="chip t-v">@row.Votes gia đình cần</span>
                 <span class="chip @RequestState.Tone(row.Status)">@RequestState.Label(row.Status)</span>

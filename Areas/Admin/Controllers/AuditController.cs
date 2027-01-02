@@ -45,13 +45,17 @@ public class AuditController(IServiceProvider services) : Controller
         {
             Tab = tab, Q = term, Action = type, Result = result, From = from, To = to, Page = page, Matching = matching,
             TotalPages = Math.Max(1, (int)Math.Ceiling(matching / (double)PageSize)),
-            Actions = await db.AuditLogs.AsNoTracking().Select(item => item.Action).Distinct().OrderBy(item => item).ToListAsync(cancellationToken),
+            // The action filter is only on the actions tab, so the sign-ins tab does not scan for it (BUG-048).
+            Actions = tab == "actions"
+                ? await db.AuditLogs.AsNoTracking().Select(item => item.Action).Distinct().OrderBy(item => item).ToListAsync(cancellationToken)
+                : [],
             Audits = audits,
             Logins = logins
         });
     }
 
     [HttpGet("admin-audit/export")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     public async Task<IActionResult> Export(string tab = "actions", string? q = null, string? type = null, string? result = null,
         DateOnly? from = null, DateOnly? to = null, CancellationToken cancellationToken = default)
     {
@@ -62,14 +66,14 @@ public class AuditController(IServiceProvider services) : Controller
         {
             csv.Append("Thời gian,Email thử,Tài khoản,Kết quả,Lý do,IP,Trình duyệt\r\n");
             foreach (var row in await Project(db, Logins(db, term, result, from, to)).Take(ExportLimit).ToListAsync(cancellationToken))
-                csv.AppendJoin(',', new[] { row.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), row.Tried, row.User ?? "", row.Succeeded ? "Thành công" : "Thất bại",
+                csv.AppendJoin(',', new[] { row.At.ToFamilyTime().ToString("yyyy-MM-dd HH:mm:ss"), row.Tried, row.User ?? "", row.Succeeded ? "Thành công" : "Thất bại",
                     row.Reason ?? "", row.Ip ?? "", row.Agent ?? "" }.Select(Cell)).Append("\r\n");
         }
         else
         {
             csv.Append("Thời gian,Người thực hiện,Thao tác,Đối tượng,Mã,Chi tiết,IP\r\n");
             foreach (var row in await Project(db, Audits(db, term, type, from, to)).Take(ExportLimit).ToListAsync(cancellationToken))
-                csv.AppendJoin(',', new[] { row.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), row.Actor ?? "hệ thống", row.Action, row.EntityType, row.EntityId ?? "",
+                csv.AppendJoin(',', new[] { row.At.ToFamilyTime().ToString("yyyy-MM-dd HH:mm:ss"), row.Actor ?? "hệ thống", row.Action, row.EntityType, row.EntityId ?? "",
                     row.Detail ?? "", row.Ip ?? "" }.Select(Cell)).Append("\r\n");
         }
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
@@ -86,8 +90,8 @@ public class AuditController(IServiceProvider services) : Controller
             rows = rows.Where(item => (item.ActorId != null && actors.Contains(item.ActorId)) || (item.Detail != null && item.Detail.Contains(term))
                 || item.EntityType.Contains(term) || item.EntityId == term);
         }
-        if (from is { } start) rows = rows.Where(item => item.CreatedAt >= start.ToDateTime(TimeOnly.MinValue).ToUniversalTime());
-        if (to is { } end) rows = rows.Where(item => item.CreatedAt < end.AddDays(1).ToDateTime(TimeOnly.MinValue).ToUniversalTime());
+        if (from is { } start) rows = rows.Where(item => item.CreatedAt >= FamilyClock.StartUtc(start));
+        if (to is { } end && end < DateOnly.MaxValue) rows = rows.Where(item => item.CreatedAt < FamilyClock.StartUtc(end.AddDays(1)));
         return rows;
     }
 
@@ -97,8 +101,8 @@ public class AuditController(IServiceProvider services) : Controller
         if (result == "failed") rows = rows.Where(item => !item.Succeeded);
         else if (result == "success") rows = rows.Where(item => item.Succeeded);
         if (term is not null) rows = rows.Where(item => item.UserNameTried.Contains(term) || (item.IpAddress != null && item.IpAddress.Contains(term)));
-        if (from is { } start) rows = rows.Where(item => item.CreatedAt >= start.ToDateTime(TimeOnly.MinValue).ToUniversalTime());
-        if (to is { } end) rows = rows.Where(item => item.CreatedAt < end.AddDays(1).ToDateTime(TimeOnly.MinValue).ToUniversalTime());
+        if (from is { } start) rows = rows.Where(item => item.CreatedAt >= FamilyClock.StartUtc(start));
+        if (to is { } end && end < DateOnly.MaxValue) rows = rows.Where(item => item.CreatedAt < FamilyClock.StartUtc(end.AddDays(1)));
         return rows;
     }
 
@@ -113,9 +117,5 @@ public class AuditController(IServiceProvider services) : Controller
             item.UserNameTried, item.Succeeded, item.FailReason, item.IpAddress, item.UserAgent, item.CreatedAt));
 
     // Details may contain user text; spreadsheets must not run it as formulas.
-    private static string Cell(string value)
-    {
-        if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
+    private static string Cell(string value) => Services.Csv.Cell(value);
 }

@@ -100,7 +100,7 @@
                 {
                     <button class="sl-btn sl-btn-sm" type="button" data-kid-draft="/admin-questions/@questionId/kid-explanation"><i class="ic ic-sparkles"></i>AI soạn gợi ý</button>
                 }
-                <span class="muted" style="font-size:12.5px" data-kid-draft-note>@(Model.Id is null ? "Lưu câu hỏi trước, sau đó có thể nhờ AI soạn gợi ý." : "AI chỉ soạn nháp vào ô này. Bạn đọc, sửa rồi bấm Lưu câu hỏi thì bé mới thấy.")@(Model.KidExplanationBy is { } by ? (by == "admin" ? " · Đang lưu: do admin viết." : $" · Đang lưu: {by} soạn, admin duyệt.") : "")</span>
+                <span class="muted" style="font-size:12.5px" role="status" aria-live="polite" data-kid-draft-note>@(Model.Id is null ? "Lưu câu hỏi trước, sau đó có thể nhờ AI soạn gợi ý." : "AI chỉ soạn nháp vào ô này. Bạn đọc, sửa rồi bấm Lưu câu hỏi thì bé mới thấy.")@(Model.KidExplanationBy is { } by ? (by == "admin" ? " · Đang lưu: do admin viết." : $" · Đang lưu: {by} soạn, admin duyệt.") : "")</span>
             </div>
         </div>
     </section>

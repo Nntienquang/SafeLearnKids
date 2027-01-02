@@ -183,13 +183,10 @@ def checks(url, directory):
         weekly = f"/weekly?child={kid}&week={LAST_MONDAY.isoformat()}"
         page = parent.request(weekly)[2]
         check("30" in page and "Be Bao Cao học 30 phút trong 2 ngày, hoàn thành 1 bài" in page, "the weekly page sums last week's minutes and lessons")
-        check(sql(f"SELECT CAST(TotalMinutes AS varchar) + N'|' + CAST(LessonsCompleted AS varchar) FROM dbo.WeeklyReports WHERE ChildProfileId={kid} AND WeekStart='{LAST_MONDAY.isoformat()}';") == "30|1",
-              "opening a finished week stores its report")
+        check(sql(f"SELECT COUNT(*) FROM dbo.WeeklyReports WHERE ChildProfileId={kid};") == "0",
+              "opening a finished week does not store its report: the daily job makes it and tells the parent (BUG-040)")
         check("tuần này" in parent.request(f"/weekly?child={kid}&week={TODAY.isoformat()}")[2], "the current week is shown live")
         check("Be Bao Cao" not in other.request(f"/weekly?child={kid}")[2], "another family never sees this child's report")
-        status, headers, body = parent.request(f"/weekly/export?child={kid}")
-        check(status == 200 and "text/csv" in headers.get("Content-Type", "") and LAST_MONDAY.isoformat() in body, "the weekly reports export as CSV")
-        check(other.request(f"/weekly/export?child={kid}")[0] == 404, "another family cannot export them")
 
         # US-47/48: background jobs (weekly report with notification and email, daily numbers)
         sql(f"DELETE FROM dbo.WeeklyReports WHERE ChildProfileId={kid};")
@@ -202,6 +199,13 @@ def checks(url, directory):
         check(report == "30|no", f"the job writes last week's report (no email: the parent switched weekly email off), got {report!r}")
         check(sql(f"SELECT COUNT(*) FROM dbo.Notifications WHERE UserId=N'{parent_id}' AND NotificationType=N'WeeklyReport' AND LinkUrl LIKE N'/weekly?child={kid}%';") == "1",
               "the parent is told the report is ready")
+        page = parent.request(weekly)[2]
+        check(sql(f"SELECT CAST(TotalMinutes AS varchar) + N'|' + CAST(LessonsCompleted AS varchar) FROM dbo.WeeklyReports WHERE ChildProfileId={kid} AND WeekStart='{LAST_MONDAY.isoformat()}';") == "30|1"
+              and sql(f"SELECT COUNT(*) FROM dbo.Notifications WHERE UserId=N'{parent_id}' AND NotificationType=N'WeeklyReport' AND LinkUrl LIKE N'/weekly?child={kid}%';") == "1",
+              "opening the week afterwards refreshes the stored report and sends no second notice")
+        status, headers, body = parent.request(f"/weekly/export?child={kid}")
+        check(status == 200 and "text/csv" in headers.get("Content-Type", "") and LAST_MONDAY.isoformat() in body, "the weekly reports export as CSV")
+        check(other.request(f"/weekly/export?child={kid}")[0] == 404, "another family cannot export them")
         check(sql(f"SELECT COUNT(*) FROM dbo.SystemMetricsDaily WHERE MetricDate=CAST(DATEADD(day, -1, GETDATE()) AS date);") == "1", "the job records yesterday's numbers")
         check(sql(f"SELECT COUNT(*) FROM dbo.SystemMetricsDaily WHERE MetricDate='{(LAST_MONDAY + timedelta(days=2)).isoformat()}';") == "1", "the job fills the last 30 days")
 
@@ -284,7 +288,7 @@ def main():
         sql(f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});")
         sql(f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});")
         sql(f"DELETE FROM dbo.UserSettings WHERE UserId IN ({ids});")
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');")
         sql(f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';")
         sql(f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});")

@@ -12,11 +12,21 @@ public sealed class AccountEmailQueue(
     IWebHostEnvironment environment,
     ILogger<AccountEmailQueue> logger) : BackgroundService
 {
+    // Account emails (verify, reset) have their own lane and always go first: a batch of weekly reports can neither
+    // push them out of a full queue nor make them wait behind it (BUG-024).
     private readonly Channel<(string Recipient, string Subject, string Body)> requests =
-        Channel.CreateBounded<(string, string, string)>(new BoundedChannelOptions(100)
+        Channel.CreateBounded<(string, string, string)>(new BoundedChannelOptions(200)
         {
             SingleReader = true, FullMode = BoundedChannelFullMode.Wait
         });
+    private readonly Channel<(string Recipient, string Subject, string Body)> bulk =
+        Channel.CreateBounded<(string, string, string)>(new BoundedChannelOptions(BulkCapacity)
+        {
+            SingleReader = true, FullMode = BoundedChannelFullMode.Wait
+        });
+
+    public const int BulkCapacity = 1000;
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(60);
 
     public void Enqueue(string recipient, string subject, string body)
     {
@@ -24,18 +34,33 @@ public sealed class AccountEmailQueue(
             logger.LogError("Account email queue is full. Retry delivery through the account recovery forms.");
     }
 
+    // Reports and other notices. False when the lane is full: the caller keeps the email as not sent and tries later.
+    public bool TryEnqueueBulk(string recipient, string subject, string body) => bulk.Writer.TryWrite((recipient, subject, body));
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            await foreach (var message in requests.Reader.ReadAllAsync(stoppingToken))
-                await SendAsync(message.Recipient, message.Subject, message.Body, stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                if (requests.Reader.TryRead(out var urgent) || bulk.Reader.TryRead(out urgent))
+                {
+                    await SendAsync(urgent.Recipient, urgent.Subject, urgent.Body, stoppingToken);
+                    continue;
+                }
+                await Task.WhenAny(requests.Reader.WaitToReadAsync(stoppingToken).AsTask(), bulk.Reader.WaitToReadAsync(stoppingToken).AsTask());
+                stoppingToken.ThrowIfCancellationRequested();
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
-    private async Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken)
+    private async Task SendAsync(string recipient, string subject, string body, CancellationToken stoppingToken)
     {
+        // A server that never answers must not hold up every later email.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(SendTimeout);
+        var cancellationToken = timeout.Token;
         try
         {
             var settings = options.Value;
@@ -73,7 +98,12 @@ public sealed class AccountEmailQueue(
             };
             await client.SendMailAsync(message, cancellationToken);
         }
-        catch (Exception exception) when (exception is SmtpException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogError("Account email delivery timed out. Check the private email provider configuration.");
+        }
+        catch (Exception exception) when (exception is SmtpException or IOException or UnauthorizedAccessException or InvalidOperationException
+                                             or FormatException or ArgumentException or NotSupportedException)
         {
             // SMTP exceptions may contain recipient addresses or URLs. Do not log their details.
             logger.LogError("Account email delivery failed. Check the private email provider configuration.");

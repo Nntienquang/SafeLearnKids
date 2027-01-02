@@ -63,6 +63,9 @@ public class ProgressController(KidContext kids, IServiceProvider services) : Co
         if (!await MineAsync(db, child, cancellationToken)) return NotFound();
         var week = ProgressService.WeekStart(StudyTimeService.Today);
         var goal = await db.LearningGoals.FirstOrDefaultAsync(item => item.ChildProfileId == child && item.WeekStart == week, cancellationToken);
+        // A target of 0 is no target: a goal of "0 lessons, 0 minutes" would show as reached before any learning (BUG-050).
+        if (form.TargetLessons == 0) form.TargetLessons = null;
+        if (form.TargetMinutes == 0) form.TargetMinutes = null;
         if (!ModelState.IsValid)
         {
             TempData["Error"] = "Số bài từ 0 đến 100, số phút từ 0 đến 3000.";

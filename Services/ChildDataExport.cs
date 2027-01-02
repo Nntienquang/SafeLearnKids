@@ -40,7 +40,10 @@ public static class ChildDataExport
             videoQuestionAnswers = await db.CheckpointAnswers.AsNoTracking().Where(item => item.ChildProfileId == childId).OrderBy(item => item.AnsweredAt)
                 .Select(item => new
                 {
-                    lesson = item.VideoCheckpoint.LessonContent.Lesson.Title, question = item.VideoCheckpoint.Question.Text, item.VideoCheckpoint.AtSec,
+                    // The question and its lesson come from the question itself: the answer may outlive the video it was in.
+                    lesson = db.Questions.Where(question => question.Id == item.QuestionId).Select(question => question.Lesson.Title).FirstOrDefault(),
+                    question = db.Questions.Where(question => question.Id == item.QuestionId).Select(question => question.Text).FirstOrDefault(),
+                    AtSec = item.VideoCheckpoint != null ? (int?)item.VideoCheckpoint.AtSec : null,
                     chosen = db.QuestionOptions.Where(option => option.Id == item.SelectedOptionId).Select(option => option.Text).FirstOrDefault(),
                     item.IsCorrect, item.Skipped, item.Tries, item.AnsweredAt
                 }).ToListAsync(cancellationToken),

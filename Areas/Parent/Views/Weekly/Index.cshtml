@@ -6,7 +6,9 @@
     ViewData["Nav"] = "weekly";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Giám sát""");
     ViewData["Heading"] = """Báo cáo tuần""";
-    ViewData["Sub"] = $"{Model.Child.Name} · tuần {Model.WeekStart:dd/MM} – {end:dd/MM/yyyy}" + (Model.CurrentWeek ? " (tuần này, đang cập nhật)" : "") + " (US-47).";
+    ViewData["Sub"] = $"{Model.Child.Name} · tuần {Model.WeekStart:dd/MM} – {end:dd/MM/yyyy}" + (Model.CurrentWeek ? " (tuần này, đang cập nhật)" : "") + ".";
+    // A day with some learning but less than a minute is not an empty day (NEW-03).
+    string Short(int minutes, int seconds) => minutes == 0 && seconds > 0 ? "<1" : minutes.ToString();
     var maxMinutes = Math.Max(1, Model.Days.Max(day => day.Minutes));
     string[] dayNames = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 }
@@ -55,13 +57,13 @@
         </div>
         <div>
             <div class="card-t" style="margin-bottom:10px">Số phút mỗi ngày</div>
-            <div style="display:flex;align-items:flex-end;gap:10px;height:150px" role="img" aria-label="Số phút học: @string.Join(", ", Model.Days.Select((day, i) => $"{dayNames[i]} {day.Minutes} phút"))">
+            <div style="display:flex;align-items:flex-end;gap:10px;height:150px" role="img" aria-label="Số phút học: @string.Join(", ", Model.Days.Select((day, i) => $"{dayNames[i]} {Short(day.Minutes, day.Seconds)} phút"))">
                 @for (var i = 0; i < Model.Days.Count; i++)
                 {
-                    var (day, minutes) = Model.Days[i];
+                    var (day, minutes, seconds) = Model.Days[i];
                     <div class="sl-col" style="flex:1;align-items:center;gap:6px;justify-content:flex-end;height:100%">
-                        <span class="b" style="font-size:12px">@minutes</span>
-                        <i style="width:100%;max-width:44px;height:@(Math.Max(4, minutes * 110 / maxMinutes))px;border-radius:10px 10px 4px 4px;background:@(minutes > 0 ? "var(--grad)" : "var(--surface-2)")"></i>
+                        <span class="b" style="font-size:12px">@Short(minutes, seconds)</span>
+                        <i style="width:100%;max-width:44px;height:@(Math.Max(4, minutes * 110 / maxMinutes))px;border-radius:10px 10px 4px 4px;background:@(seconds > 0 ? "var(--grad)" : "var(--surface-2)")"></i>
                         <span class="muted" style="font-size:12px">@dayNames[i] @day.ToString("dd")</span>
                     </div>
                 }
@@ -111,7 +113,7 @@
         <div class="sl-card">
             <div class="card-t" style="margin-bottom:6px">Gửi báo cáo</div>
             <p class="muted" style="margin:0;font-size:13px">
-                @(Model.CurrentWeek ? "Tuần này chưa kết thúc. Báo cáo được tạo vào đầu tuần sau." : $"Báo cáo tạo lúc {Model.GeneratedAt.ToLocalTime():dd/MM HH:mm}" + (Model.EmailedAt is { } sent ? $", đã gửi email lúc {sent.ToLocalTime():dd/MM HH:mm}." : "."))
+                @(Model.CurrentWeek ? "Tuần này chưa kết thúc. Báo cáo được tạo vào đầu tuần sau." : $"Báo cáo tạo lúc {Model.GeneratedAt.ToFamilyTime():dd/MM HH:mm}" + (Model.EmailedAt is { } sent ? $", đã gửi email lúc {sent.ToFamilyTime():dd/MM HH:mm}." : "."))
                 Bật hoặc tắt email báo cáo tuần ở <a href="/settings">Cài đặt</a>.
             </p>
         </div>

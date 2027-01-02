@@ -25,6 +25,31 @@ public partial class ContentSource
     public string? LastSyncResult { get; set; }
 }
 
+public partial class LessonActivity
+{
+    // How many parts of the lesson the child has finished, counted in parts, not percent. A part added or removed
+    // later then cannot make the child skip or repeat one, and a lesson of many parts never sticks (BUG-042).
+    // Null on rows from before this column: the part count is then read back from ProgressPercent.
+    public int? PartsCompleted { get; set; }
+}
+
+public partial class QuizAttempt
+{
+    // The questions the child was shown, in that order (comma-separated ids), fixed when the attempt starts. Grading and
+    // the result page use this list, so a quiz edited during an attempt cannot score questions the child never saw (BUG-037).
+    public string? QuestionIds { get; set; }
+
+    // The time limit when the attempt started (0 = none), so a limit changed during the attempt does not cut the
+    // child's time short or grade it as late (BUG-037). Null on attempts from before this column: the quiz's limit applies.
+    public int? TimeLimitAtStart { get; set; }
+
+    // The points of each question in QuestionIds (same order) and the pass mark when the attempt started, so a question
+    // withdrawn or a mark changed during the attempt does not change its score (NEW-02). Null on older attempts.
+    public string? QuestionPoints { get; set; }
+
+    public int? PassPercentAtStart { get; set; }
+}
+
 public partial class Question
 {
     // "Explain it another way": a second, child-friendly explanation saved by an admin (hand-written or drafted by AI).

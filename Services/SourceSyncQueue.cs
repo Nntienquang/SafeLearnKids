@@ -16,7 +16,13 @@ public sealed class SourceSyncQueue(IServiceScopeFactory scopes, ILogger<SourceS
 
     private readonly Channel<int> queue = Channel.CreateUnbounded<int>(new UnboundedChannelOptions { SingleReader = true });
 
-    public void Enqueue(int sourceId) => queue.Writer.TryWrite(sourceId);
+    // A source waits in the queue at most once, so repeated clicks cannot grow it without bound (BUG-052).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> waiting = new();
+
+    public void Enqueue(int sourceId)
+    {
+        if (waiting.TryAdd(sourceId, 0) && !queue.Writer.TryWrite(sourceId)) waiting.TryRemove(sourceId, out _);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -35,6 +41,7 @@ public sealed class SourceSyncQueue(IServiceScopeFactory scopes, ILogger<SourceS
 
         await foreach (var id in queue.Reader.ReadAllAsync(stoppingToken))
         {
+            waiting.TryRemove(id, out _);
             try
             {
                 await RunAsync(id, stoppingToken);
@@ -62,16 +69,17 @@ public sealed class SourceSyncQueue(IServiceScopeFactory scopes, ILogger<SourceS
             result = new SyncResult(0, 0, 0, source.Platform == "Website"
                 ? "Nguồn website chỉ được ghi nhận, không tải video."
                 : "Chỉ đồng bộ nguồn đang chờ duyệt hoặc đã duyệt.");
-            source.LastSyncedAt = DateTime.UtcNow;
-            source.LastSyncError = result.Error;
         }
         else
         {
             result = await scope.ServiceProvider.GetRequiredService<SourceSyncService>().SyncAsync(db, source, cancellationToken);
         }
-        source.SyncRequestedAt = null;
-        source.LastSyncResult = result.Error is null ? Describe(result) : null;
-        await db.SaveChangesAsync(cancellationToken);
+        var summary = result.Error is null ? Describe(result) : null;
+        await db.ContentSources.Where(item => item.Id == id).ExecuteUpdateAsync(set => set
+            .SetProperty(item => item.LastSyncedAt, DateTime.UtcNow)
+            .SetProperty(item => item.LastSyncError, result.Error)
+            .SetProperty(item => item.SyncRequestedAt, (DateTime?)null)
+            .SetProperty(item => item.LastSyncResult, summary), cancellationToken);
         logger.LogInformation("Synced source {SourceId}: {Found} found, {Added} new, error: {Failed}", id, result.Found, result.Added, result.Error is not null);
     }
 

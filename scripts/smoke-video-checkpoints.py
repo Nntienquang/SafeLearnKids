@@ -157,7 +157,10 @@ def checks(url, directory):
         form(author, page, f"{page}/{checkpoint}/delete")
         check(count() == "1" and sql(f"SELECT COUNT(*) FROM dbo.Questions WHERE Id={q1};") == "1", "removing a checkpoint keeps the question")
         form(author, editor, f"{editor}/questions/{q2}/delete")
-        check(sql(f"SELECT COUNT(*) FROM dbo.Questions WHERE Id={q2};") == "0" and count() == "0", "VC-12 the parent deletes a placed question and its checkpoint goes too")
+        # The child already answered (skipped) q2: it is archived, not deleted, so the answer stays in the child's history (BUG-017).
+        check(sql(f"SELECT Status FROM dbo.Questions WHERE Id={q2};") == "Archived" and count() == "0", "VC-12 the parent removes a placed question and its checkpoint goes too")
+        check(sql(f"SELECT COUNT(*) FROM dbo.CheckpointAnswers WHERE QuestionId={q2} AND VideoCheckpointId IS NULL;") != "0",
+              "VC-12 the child's answer to the removed question is kept")
 
         # ---------- an admin does the same in a standard lesson ----------
         sql("INSERT dbo.Lessons(SubjectId, GradeLevelId, Title, LessonType, DurationMin, SortOrder, Status, CreatedById, CreatedAt, UpdatedAt) "
@@ -215,7 +218,7 @@ def main():
                 f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});",
                 *[f"DELETE FROM dbo.{table} WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids}));"
                   for table in ("DailyUsages", "LearningSessions", "Streaks", "SubjectProgresses")],
-                f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+                f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                 f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');", f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';",
                 f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});", f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});",
                 f"DELETE FROM dbo.Users WHERE Email IN ({emails});"):

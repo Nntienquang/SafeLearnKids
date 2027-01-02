@@ -26,6 +26,6 @@ public class ChildProfileInput
 
 // Matches the child shape store.js keeps, so demo pages read SQL profiles unchanged.
 // Limit and Used are today's minutes from the server (Limit includes extra time granted today).
-public record ParentChildRow(string Id, string Name, int Cls, int? BirthYear, string Init, IReadOnlyList<string> Subjects, int Limit = StudyTimeService.DefaultDailyMinutes, int Used = 0, bool Search = true);
+public record ParentChildRow(string Id, string Name, int Cls, int? BirthYear, string Init, IReadOnlyList<string> Subjects, int Limit = StudyTimeService.DefaultDailyMinutes, int Used = 0, bool Search = true, string? Notice = null);
 
 public record ChildSaveResult(ParentChildRow? Child, string? Error, bool NotFound = false);

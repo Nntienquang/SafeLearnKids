@@ -86,7 +86,14 @@ def learn(client, lesson):
     return form(client, page, f"/kids-lesson/{lesson}/complete")
 
 
+def elapse(seconds):
+    """The server counts no more study time than really passed since the last report: move this family's open sessions back."""
+    sql("UPDATE s SET StartedAt=DATEADD(second, -%d, s.StartedAt), LastHeartbeatAt=DATEADD(second, -%d, s.LastHeartbeatAt) FROM dbo.LearningSessions s JOIN dbo.ChildProfiles c ON c.Id=s.ChildProfileId "
+        f"JOIN dbo.Users u ON u.Id=c.ParentId WHERE u.Email=N'{PARENT}' AND s.EndedAt IS NULL;" % (seconds + 1, seconds + 1))
+
+
 def beat(client, lesson, seconds=60):
+    elapse(seconds)
     status, _, body = form(client, f"/kids-lesson?id={lesson}", f"/kids-lesson/{lesson}/heartbeat", [("seconds", str(seconds))])
     return json.loads(body) if status == 200 else {"status": status}
 
@@ -184,7 +191,9 @@ def checks(url, directory):
               "the path moves to the next lesson")
         earned = lambda: sql(f"SELECT COUNT(*) FROM dbo.ChildBadges cb JOIN dbo.Badges b ON b.Id=cb.BadgeId WHERE cb.ChildProfileId={kid} AND b.Code LIKE N'{BADGE}%';")
         check(earned() == "1" and "Huy hiệu mới" in parent.request(f"/kids-lesson?id={b}")[2], "the first finished lesson earns the lesson badge and the child is told")
-        check(sql(f"SELECT COUNT(*) FROM dbo.Notifications n JOIN dbo.Users u ON u.Id=n.UserId WHERE u.Email=N'{PARENT}' AND n.NotificationType=N'Badge';") == "1", "the parent is told about the badge")
+        # Only this run's badges: the reference data has its own lesson badge (FIRST_LESSON), which the child may earn too (BUG-065).
+        check(sql(f"SELECT COUNT(*) FROM dbo.Notifications n JOIN dbo.Users u ON u.Id=n.UserId WHERE u.Email=N'{PARENT}' AND n.NotificationType=N'Badge' AND n.Title LIKE N'%{TAG}%';") == "1",
+              "the parent is told about the badge")
         result = beat(parent, b)
         check(f"Huy M {TAG}" in result.get("badges", []) and earned() == "2", "a minute of study earns the minutes badge through the heartbeat")
         check(beat(parent, b).get("badges") == [] and earned() == "2", "a badge is awarded only once")
@@ -280,7 +289,7 @@ def main():
             sql(f"DELETE FROM dbo.{table} WHERE LessonId IN ({lessons});")
         sql(f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});")
         sql(f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});")
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');")
         sql(f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';")
         sql(f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});")

@@ -89,7 +89,7 @@ public record PathView(int Id, string Name, string? Description, string Subject,
 
 public record WeekGoalView(DateOnly WeekStart, int? TargetLessons, int? TargetMinutes, int Lessons, int Minutes)
 {
-    public bool HasGoal => TargetLessons is not null || TargetMinutes is not null;
+    public bool HasGoal => TargetLessons is > 0 || TargetMinutes is > 0;
     public bool Reached => HasGoal && (TargetLessons is null || Lessons >= TargetLessons) && (TargetMinutes is null || Minutes >= TargetMinutes);
 }
 

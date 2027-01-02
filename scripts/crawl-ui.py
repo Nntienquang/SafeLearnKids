@@ -35,7 +35,13 @@ SKIP = re.compile(r"^/(logout|kids-exit)\b|^/uploads/|\.(pdf|png|jpe?g|webp|gif|
 DOWNLOAD = re.compile(r"/export\b")
 PER_PATTERN, MAX_PAGES, MAX_PROBES = 2, 160, 30
 ATTEMPTS = []
-findings = {"server_errors": [], "broken_links": [], "script_errors": [], "failed_assets": [], "overflow": [], "dead_buttons": [], "pages": {}}
+findings = {"server_errors": [], "broken_links": [], "script_errors": [], "failed_assets": [], "overflow": [], "overflow_320": [], "wide_tables": [],
+            "dead_buttons": [], "pages": {}}
+# A table wider than the box it sits in at desktop width (columns cut off or hidden behind a scrollbar).
+WIDE = """() => [...document.querySelectorAll('table')].filter(t => t.offsetParent).map(t => {
+  let box = t.parentElement; while (box && box !== document.body && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+  const limit = box && box !== document.body ? box.clientWidth : document.documentElement.clientWidth;
+  return t.scrollWidth > limit + 2 ? t.scrollWidth + '>' + limit : null; }).filter(Boolean)"""
 
 
 def pattern(path):
@@ -135,7 +141,13 @@ def crawl(context, role, start):
         page.set_viewport_size({"width": 390, "height": 800})
         if page.evaluate("document.documentElement.scrollWidth > 392"):
             findings["overflow"].append(f"[{role}] {pattern(path)} ({page.evaluate('document.documentElement.scrollWidth')}px)")
+        page.set_viewport_size({"width": 320, "height": 640})
+        if page.evaluate("document.documentElement.scrollWidth > 322"):
+            findings["overflow_320"].append(f"[{role}] {pattern(path)} ({page.evaluate('document.documentElement.scrollWidth')}px)")
         page.set_viewport_size({"width": 1280, "height": 860})
+        wide = page.evaluate(WIDE)
+        if wide:
+            findings["wide_tables"].append(f"[{role}] {pattern(path)} {', '.join(wide)}")
         if counts[key] == 1:
             probe(page, role, path)
     # every link seen must answer (pages beyond the crawl budget included)
@@ -275,7 +287,7 @@ finally:
     for statement in (f"DELETE FROM dbo.LessonContents WHERE LessonId IN ({lessons});", f"DELETE FROM dbo.LessonActivities WHERE LessonId IN ({lessons});",
                       f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});", f"DELETE FROM dbo.DailyUsages WHERE ChildProfileId IN ({kids});",
                       f"DELETE FROM dbo.LearningSessions WHERE ChildProfileId IN ({kids});",
-                      f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});", f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+                      f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});", f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                       f"DELETE FROM dbo.UserSettings WHERE UserId IN ({ids});", f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids});",
                       f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN (N'{parent_email}', N'{admin_email}');",
                       f"DELETE FROM dbo.UserRoles WHERE UserId IN ({ids});",

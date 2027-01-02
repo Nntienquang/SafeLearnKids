@@ -1,6 +1,6 @@
 @{
     var nav = ViewData["Nav"] as string ?? "";
-    var fullName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "";
+    var fullName = new[] { User.FindFirst("FullName")?.Value, User.Identity?.Name }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "";
 }
 <aside class="side">
     <div class="brand"><div class="brand-mark"><i class="ic ic-grad"></i></div><div><div class="brand-name">SafeLearn Kids</div><div class="brand-sub">Quản trị viên</div></div></div>

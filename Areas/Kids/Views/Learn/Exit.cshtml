@@ -12,7 +12,11 @@
 {
     <span class="err" id="pin-err" role="alert">@(Model.Error ?? $"Sai quá nhiều lần. Thử lại sau {Model.LockedMinutes} phút.")</span>
 }
-@if (Model.HasPin)
+@if (Model.LockedMinutes is not null)
+{
+    @* Locked out (PIN and password share the limit): no form, so the pad cannot keep adding failed tries. *@
+}
+else if (Model.HasPin)
 {
     <form method="post" asp-action="Exit" id="pin-form" class="sl-col" style="align-items:center;gap:16px">
         <label class="sr-only" for="pin-input">Mã PIN 4 số</label>

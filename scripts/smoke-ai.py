@@ -324,7 +324,7 @@ def main():
         tables = sql("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE COLUMN_NAME=N'ChildProfileId' AND TABLE_SCHEMA=N'dbo';").split()
         steps += [f"DELETE FROM dbo.[{table}] WHERE ChildProfileId IN ({kids});" for table in tables if table != "ChildProfiles"]
         steps += [f"DELETE FROM dbo.{table} WHERE LessonId IN ({lessons});" for table in ("LessonActivities", "Favorites", "LessonContents")]
-        steps += [f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});", f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+        steps += [f"DELETE FROM dbo.Lessons WHERE Id IN ({lessons});", f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                   f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');",
                   f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';",
                   f"DELETE FROM dbo.CurationSuggestions WHERE SourceId IN ({sources});", f"DELETE FROM dbo.SourceVideoSources WHERE SourceId IN ({sources});",

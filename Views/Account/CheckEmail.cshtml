@@ -11,6 +11,11 @@
             <h1 id="email-title" class="sl-h1">Kiểm tra email của bạn</h1>
             <p class="sub">Nếu địa chỉ đủ điều kiện, bạn sẽ nhận được hướng dẫn xác minh tài khoản. Hãy kiểm tra cả thư rác.</p>
         </header>
+        @if (TempData["Info"] is string info)
+        {
+            <div class="banner t-g auth-alert" role="status" tabindex="-1" data-auth-feedback>@info</div>
+        }
+        <div asp-validation-summary="ModelOnly" class="banner t-r auth-alert" role="alert"></div>
         <p class="hint">Cần xác minh email trước khi đăng nhập. Nếu chưa nhận được thư, bạn có thể gửi lại yêu cầu.</p>
         <form asp-action="ResendConfirmation" method="post" class="auth-form" data-auth-form data-submit-label="Đang gửi yêu cầu…">
             <div class="field">

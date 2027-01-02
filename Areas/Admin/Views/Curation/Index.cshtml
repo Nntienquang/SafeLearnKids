@@ -5,7 +5,7 @@
     ViewData["Nav"] = "curate";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Nội dung""");
     ViewData["Heading"] = """Nguồn nội dung""";
-    ViewData["Sub"] = """Thêm, duyệt, tạm ngưng và đồng bộ kênh, danh sách phát YouTube (US-17 đến US-19, US-22).""";
+    ViewData["Sub"] = """Thêm, duyệt, tạm ngưng và đồng bộ kênh, danh sách phát YouTube.""";
     int Count(string status) => Model.Counts.TryGetValue(status, out var count) ? count : 0;
 }
 @section Actions {
@@ -51,7 +51,7 @@
                         <span class="chip t-a" style="margin-left:6px">@row.PendingVideos chờ</span>
                     }</td>
                     <td>@(row.Score is { } score ? $"{score:0}/100" : "—")</td>
-                    <td class="muted" style="font-size:12.5px">@(row.LastSyncedAt?.ToLocalTime().ToString("dd/MM HH:mm") ?? "Chưa")@if (row.SyncRequestedAt is { } asked && DateTime.UtcNow - asked < SourceSyncQueue.Stale)
+                    <td class="muted" style="font-size:12.5px">@(row.LastSyncedAt?.ToFamilyTime().ToString("dd/MM HH:mm") ?? "Chưa")@if (row.SyncRequestedAt is { } asked && DateTime.UtcNow - asked < SourceSyncQueue.Stale)
                     {
                         <span class="chip t-b" style="margin-left:6px" data-syncing data-auto-refresh="6000">Đang đồng bộ</span>
                     }

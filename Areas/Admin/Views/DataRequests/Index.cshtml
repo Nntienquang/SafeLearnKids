@@ -5,7 +5,7 @@
     ViewData["Nav"] = "data";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Vận hành""");
     ViewData["Heading"] = """Yêu cầu xóa dữ liệu của bé""";
-    ViewData["Sub"] = """Phụ huynh yêu cầu xóa hồ sơ và dữ liệu học của bé; xử lý trong tối đa 30 ngày (US-52).""";
+    ViewData["Sub"] = """Phụ huynh yêu cầu xóa hồ sơ và dữ liệu học của bé; xử lý trong tối đa 30 ngày.""";
 }
 @section Actions {
 <div class="sl-row" style="gap:8px">
@@ -30,7 +30,7 @@
                 <span class="ib t-p" aria-hidden="true"><i class="ic ic-shield"></i></span>
                 <div class="grow" style="min-width:200px">
                     <div class="b">Xóa dữ liệu của @row.ChildName</div>
-                    <div class="muted" style="font-size:12.5px">@row.Parent · gửi lúc @row.RequestedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")@(row.ProcessedBy is null ? "" : " · xử lý bởi " + row.ProcessedBy)</div>
+                    <div class="muted" style="font-size:12.5px">@row.Parent · gửi lúc @row.RequestedAt.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")@(row.ProcessedBy is null ? "" : " · xử lý bởi " + row.ProcessedBy)</div>
                 </div>
                 @if (overdue)
                 {
@@ -44,13 +44,14 @@
             }
             @if (row.Status is DataRequestStatus.Pending or DataRequestStatus.Processing)
             {
-                <form asp-action="Decide" asp-route-id="@row.Id" method="post" class="sl-col" style="gap:8px;margin-top:12px"
-                      data-confirm="Xử lý yêu cầu của @row.ChildName?" data-text="Nếu chọn xóa, hồ sơ và toàn bộ dữ liệu học của bé bị xóa vĩnh viễn." data-ok-label="Tiếp tục" data-danger="true">
+                @* Only "Xóa dữ liệu" asks with the red warning; "Từ chối" deletes nothing. *@
+                <form asp-action="Decide" asp-route-id="@row.Id" method="post" class="sl-col" style="gap:8px;margin-top:12px">
                     <label class="lab" for="note-@row.Id">Ghi chú gửi phụ huynh (bắt buộc khi từ chối)</label>
                     <textarea class="inp ta" id="note-@row.Id" name="note" rows="2" maxlength="500"></textarea>
                     <div class="sl-row" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">
                         <button class="sl-btn" type="submit" name="decision" value="reject">Từ chối</button>
-                        <button class="sl-btn sl-btn-d" type="submit" name="decision" value="approve"><i class="ic ic-trash"></i>Xóa dữ liệu</button>
+                        <button class="sl-btn sl-btn-d" type="submit" name="decision" value="approve"
+                                data-confirm="Xóa dữ liệu của @row.ChildName?" data-text="Hồ sơ và toàn bộ dữ liệu học của bé bị xóa vĩnh viễn, không khôi phục được." data-ok-label="Xóa vĩnh viễn" data-danger="true"><i class="ic ic-trash"></i>Xóa dữ liệu</button>
                     </div>
                 </form>
             }

@@ -39,6 +39,7 @@ SYSTEM_KEY = f"AIzaSystemFake{RUN}"
 PARENT_KEY = f"AIzaParentFake{RUN}"
 BAD_KEY = f"AIzaRevokedFake{RUN}"
 CLAUDE_BAD = f"sk-ant-fake-bad-{RUN}"
+BUSY_KEY = f"AIzaBusyFake{RUN}"
 calls = []
 mode = {"fail_for": None}
 
@@ -69,8 +70,14 @@ class Fake(BaseHTTPRequestHandler):
         if path == "/v1beta/models":
             key = self.headers.get("x-goog-api-key")
             calls.append(("check", key))
+            if key == BUSY_KEY:
+                return self.reply(503, {"error": {"message": "overloaded"}})
             return self.reply(200, {"models": []}) if key in (SYSTEM_KEY, PARENT_KEY) else self.reply(400, {"error": {"message": "API key not valid"}})
         if path == "/v1/models":
+            # Ai:BaseUrl serves the system's Gemini: an Anthropic key arriving here would be a leak (BUG-019).
+            calls.append(("leak", self.headers.get("x-api-key")))
+            return self.reply(401, {})
+        if path == "/anthropic/v1/models":
             calls.append(("check", self.headers.get("x-api-key")))
             return self.reply(401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}})
         self.reply(404, {})
@@ -92,7 +99,8 @@ def generated_with():
 
 
 def checks(url, directory, fake_url):
-    overrides = {"Ai__ApiKey": SYSTEM_KEY, "Ai__Provider": "Gemini", "Ai__Model": "gemini-fake", "Ai__BaseUrl": fake_url}
+    overrides = {"Ai__ApiKey": SYSTEM_KEY, "Ai__Provider": "Gemini", "Ai__Model": "gemini-fake", "Ai__BaseUrl": fake_url,
+                 "Ai__AnthropicBaseUrl": fake_url + "/anthropic"}
     logs = []
     with smoke.running_app(url, directory, overrides, logs=logs):
         check(sql("SELECT CASE WHEN OBJECT_ID(N'dbo.ParentAiAccounts') IS NOT NULL AND OBJECT_ID(N'dbo.AiCreditOrders') IS NOT NULL "
@@ -153,8 +161,11 @@ def checks(url, directory, fake_url):
         check(sql(f"SELECT COUNT(*) FROM dbo.ParentAiAccounts WHERE ParentId=N'{parent_id}' AND EncryptedKey IS NOT NULL;") == "0"
               and "từ chối key này" in parent.request("/ai-settings")[2], "PAI-12 a key the provider rejects is not saved")
         form(parent, "/ai-settings", "/ai-settings/key", [("key", CLAUDE_BAD)])
-        check(("check", CLAUDE_BAD) in calls and sql(f"SELECT COUNT(*) FROM dbo.ParentAiAccounts WHERE ParentId=N'{parent_id}' AND EncryptedKey IS NOT NULL;") == "0",
-              "PAI-13 an Anthropic key (sk-ant-) is checked against Anthropic and refused when invalid")
+        check(("check", CLAUDE_BAD) in calls and ("leak", CLAUDE_BAD) not in calls and sql(f"SELECT COUNT(*) FROM dbo.ParentAiAccounts WHERE ParentId=N'{parent_id}' AND EncryptedKey IS NOT NULL;") == "0",
+              "PAI-13 an Anthropic key (sk-ant-) is checked against Anthropic, never the Gemini address, and refused when invalid (BUG-019)")
+        form(parent, "/ai-settings", "/ai-settings/key", [("key", BUSY_KEY)])
+        check(sql(f"SELECT COUNT(*) FROM dbo.ParentAiAccounts WHERE ParentId=N'{parent_id}' AND EncryptedKey IS NOT NULL;") == "0"
+              and "Chưa kiểm tra được key" in parent.request("/ai-settings")[2], "PAI-13b a key the provider cannot check now (503) is not saved (BUG-018)")
         form(parent, "/ai-settings", "/ai-settings/key", [("key", PARENT_KEY)])
         stored = sql(f"SELECT EncryptedKey FROM dbo.ParentAiAccounts WHERE ParentId=N'{parent_id}';")
         check(stored not in ("", "NULL") and PARENT_KEY not in stored
@@ -175,6 +186,12 @@ def checks(url, directory, fake_url):
               "PAI-19 the parent removes the key")
         form(parent, editor, suggest, [("count", "1")])
         check(generated_with() == SYSTEM_KEY and credits() == "3", "PAI-20 after removing the key credits are used again")
+        # A saved key the server can no longer decrypt (keys rotated) does not turn into paid credits (BUG-020).
+        sql(f"UPDATE dbo.ParentAiAccounts SET EncryptedKey=N'not-a-protected-value', KeyHint=N'xxxx', KeyProvider=N'Gemini' WHERE ParentId=N'{parent_id}';")
+        calls.clear()
+        form(parent, editor, suggest, [("count", "1")])
+        check(credits() == "3" and generated_with() is None and "không còn đọc được" in parent.request(editor)[2], "PAI-20b an unreadable own key spends no credit and says so (BUG-020)")
+        sql(f"UPDATE dbo.ParentAiAccounts SET EncryptedKey=NULL, KeyHint=NULL, KeyProvider=NULL WHERE ParentId=N'{parent_id}';")
 
         # ---------- out of credits ----------
         sql(f"UPDATE dbo.ParentAiAccounts SET Credits=0 WHERE ParentId=N'{parent_id}';")
@@ -258,7 +275,7 @@ def main():
                 f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});",
                 *[f"DELETE FROM dbo.{table} WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids}));"
                   for table in ("DailyUsages", "LearningSessions", "Streaks", "SubjectProgresses")],
-                f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+                f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                 f"DELETE FROM dbo.SubjectGrades WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');", f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';",
                 f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});", f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});",
                 f"DELETE FROM dbo.Users WHERE Email IN ({emails});"):

@@ -38,6 +38,8 @@ public class SourcesController(AccountActivityLog activity, IServiceProvider ser
     public async Task<IActionResult> Suggest([Bind(Prefix = "Suggest")] SourceFormViewModel model, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // Several posts at once wait here, so the limit and duplicate checks below see each other's rows (BUG-045).
+        using var gate = await KeyedGate.EnterAsync($"family:{ParentId}", cancellationToken);
         var parsed = SourceUrl.Parse(model.Url, out var problem);
         if (parsed is null) ModelState.AddModelError("Suggest.Url", problem!);
         if (ModelState.IsValid && parsed is { } found)

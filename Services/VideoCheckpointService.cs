@@ -73,6 +73,8 @@ public static class VideoCheckpointService
     // Returns an error to show, or null when the checkpoint was added (the caller saves).
     public static async Task<string?> AddAsync(SafeLearnDbContext db, int lessonId, int contentId, string? time, int? questionId, CancellationToken cancellationToken)
     {
+        // Two admins adding at once wait here, so the limit per video and the gap between questions hold (BUG-045).
+        using var gate = await KeyedGate.EnterAsync($"video-content:{contentId}", cancellationToken);
         var content = await db.LessonContents.AsNoTracking()
             .Where(item => item.Id == contentId && item.LessonId == lessonId && item.ContentKind == "Video" && item.SourceVideo != null)
             .Select(item => new { item.SourceVideo!.DurationSec }).FirstOrDefaultAsync(cancellationToken);
@@ -130,13 +132,14 @@ public static class VideoCheckpointService
         CancellationToken cancellationToken)
     {
         if (checkpointIds.Count == 0) return [];
-        var rows = await db.CheckpointAnswers.AsNoTracking().Where(item => item.ChildProfileId == childId && checkpointIds.Contains(item.VideoCheckpointId))
+        var ids = checkpointIds.Select(id => (int?)id).ToList();
+        var rows = await db.CheckpointAnswers.AsNoTracking().Where(item => item.ChildProfileId == childId && ids.Contains(item.VideoCheckpointId))
             .Select(item => new
             {
                 item.VideoCheckpointId, item.SelectedOptionId, item.IsCorrect, item.Skipped, item.Tries,
                 Text = db.QuestionOptions.Where(option => option.Id == item.SelectedOptionId).Select(option => option.Text).FirstOrDefault()
             }).ToListAsync(cancellationToken);
-        return rows.ToDictionary(row => row.VideoCheckpointId, row => new KidCheckpointAnswer(row.SelectedOptionId, row.Text, row.IsCorrect, row.Skipped, row.Tries));
+        return rows.ToDictionary(row => row.VideoCheckpointId!.Value, row => new KidCheckpointAnswer(row.SelectedOptionId, row.Text, row.IsCorrect, row.Skipped, row.Tries));
     }
 
     // Records one answer of the child (the caller saves). A question already done stays as it was, so a second tab or a

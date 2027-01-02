@@ -50,7 +50,8 @@
                 meter.querySelectorAll('i').forEach(function (bar, i) {
                     bar.style.background = i < score ? (score < 2 ? 'var(--rose)' : score < 3 ? 'var(--sun)' : 'var(--green)') : 'var(--surface-2)';
                 });
-                document.getElementById('password-strength').textContent = labels[value ? Math.max(1, score) : 0];
+                var strength = document.getElementById('password-strength');
+                if (strength) strength.textContent = labels[value ? Math.max(1, score) : 0];
             };
             password.addEventListener('input', paint);
             paint();

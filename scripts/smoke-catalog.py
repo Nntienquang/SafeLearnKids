@@ -33,8 +33,9 @@ SUBJECT = f"Mon thu {RUN[:6]}"
 TAGS = (f"smoke-{RUN[:10]}", f"smoke2-{RUN[:10]}")
 TITLE = f"<script>alert(1)</script> {RUN[:6]}"
 DRAFT = f"Bài nháp {RUN[:6]}"
-PDF = b"%PDF-1.4\n" + b"0" * 64
-PNG = bytes.fromhex("89504E470D0A1A0A") + b"\0" * 32
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+       b"xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \ntrailer<</Size 3/Root 1 0 R>>\nstartxref\n98\n%%EOF\n")
+PNG = bytes.fromhex("89504E470D0A1A0A0000000D4948445200000001000000010802000000907753DE0000000C49444154789C63F8CFC0000003010100C9FE92EF0000000049454E44AE426082")  # 1x1, complete
 saved_files = []
 
 
@@ -177,11 +178,13 @@ def lesson_checks(admin, sid, edit):
     for url in sql(f"SELECT FileUrl FROM dbo.LessonContents WHERE LessonId={lesson} AND FileUrl IS NOT NULL;").split():
         saved_files.append(smoke.ROOT / "wwwroot" / url.lstrip("/"))
     check(len(saved_files) == 2 and all(path.exists() for path in saved_files), "PDF and image files are stored")
-    blocked = sql("SELECT TOP 1 Id FROM dbo.SourceVideos WHERE Status=N'Blocked';")
-    if blocked:
-        multipart(admin, page, contents, {"Kind": "Video", "VideoId": blocked})
-        check(count("Video") == "0", "a blocked video cannot be attached")
-    video = sql("SELECT TOP 1 Id FROM dbo.SourceVideos WHERE Status=N'Approved' AND Platform=N'YouTube' ORDER BY Id;")
+    # Its own blocked and approved videos, so a blank database works too (BUG-065).
+    for prefix, status in (("x", "Blocked"), ("w", "Approved")):
+        sql(f"INSERT dbo.SourceVideos(Platform, VideoId, Title, Status, DurationSec) VALUES (N'YouTube', N'{prefix}{RUN[10:20]}', N'Video {status} {CODE}', N'{status}', 120);")
+    blocked = sql(f"SELECT Id FROM dbo.SourceVideos WHERE VideoId=N'x{RUN[10:20]}';")
+    multipart(admin, page, contents, {"Kind": "Video", "VideoId": blocked})
+    check(count("Video") == "0", "a blocked video cannot be attached")
+    video = sql(f"SELECT Id FROM dbo.SourceVideos WHERE VideoId=N'w{RUN[10:20]}';")
     multipart(admin, page, contents, {"Kind": "Video", "VideoId": video})
     check(count("Video") == "1", "Admin attaches an approved video")
     last = sql(f"SELECT TOP 1 Id FROM dbo.LessonContents WHERE LessonId={lesson} ORDER BY SortOrder DESC;")
@@ -285,8 +288,9 @@ def main():
         for path in saved_files:
             path.unlink(missing_ok=True)
         sql(f"DELETE FROM dbo.Lessons WHERE SubjectId IN (SELECT Id FROM dbo.Subjects WHERE Code=N'{CODE}');")
-        sql(f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
+        sql(f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});")
         sql(f"DELETE FROM dbo.Subjects WHERE Code=N'{CODE}';")
+        sql(f"DELETE FROM dbo.SourceVideos WHERE VideoId IN (N'x{RUN[10:20]}', N'w{RUN[10:20]}');")
         sql(f"DELETE FROM dbo.Tags WHERE Name IN (N'{TAGS[0]}', N'{TAGS[1]}');")
         sql(f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids}) OR EntityId IN ({ids});")
         sql(f"DELETE FROM dbo.LoginHistories WHERE UserNameTried IN ({emails});")

@@ -20,7 +20,7 @@ public class WeeklyViewModel
     public string? StrongSubject { get; init; }
     public string? NeedsAttentionSubject { get; init; }
     public required string Summary { get; init; }
-    public IReadOnlyList<(DateOnly Day, int Minutes)> Days { get; init; } = [];
+    public IReadOnlyList<(DateOnly Day, int Minutes, int Seconds)> Days { get; init; } = [];
     public IReadOnlyList<WeeklySubjectRow> Subjects { get; init; } = [];
     public IReadOnlyList<string> Badges { get; init; } = [];
     public WeekGoalView? Goal { get; init; }

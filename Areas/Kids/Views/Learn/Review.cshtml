@@ -52,7 +52,7 @@
                     </div>
                 </details>
             }
-            <form asp-action="CheckReview" asp-route-questionId="@question.QuestionId" method="post" class="sl-col" style="gap:12px">
+            <form asp-route-kid="@ViewData["KidId"]" asp-action="CheckReview" asp-route-questionId="@question.QuestionId" method="post" class="sl-col" style="gap:12px">
                 <div id="ro-@question.QuestionId" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px" role="radiogroup" aria-labelledby="rq-@question.QuestionId">
                     @foreach (var option in question.Options)
                     {

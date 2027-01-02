@@ -5,7 +5,7 @@
     ViewData["Nav"] = "history";
     ViewData["Crumb"] = Html.Raw($"""<a href="/history?child={Model.ChildId}#quizzes">Lịch sử học</a> <i class='ic ic-chevr'></i> """ + System.Net.WebUtility.HtmlEncode(Model.ChildName));
     ViewData["Heading"] = Model.Title;
-    ViewData["Sub"] = $"{Model.ChildName} · nộp lúc {Model.SubmittedAt.ToLocalTime():dd/MM/yyyy HH:mm} · bài {Model.LessonTitle}";
+    ViewData["Sub"] = $"{Model.ChildName} · nộp lúc {Model.SubmittedAt.ToFamilyTime():dd/MM/yyyy HH:mm} · bài {Model.LessonTitle}";
 }
 @section Actions {
 <a class="sl-btn" href="/history?child=@Model.ChildId#quizzes"><i class="ic ic-arrowl"></i>Lịch sử học</a>

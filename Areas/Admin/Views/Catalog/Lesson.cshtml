@@ -6,7 +6,7 @@
     ViewData["Nav"] = "lesson";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Nội dung""");
     ViewData["Heading"] = ViewData["Title"];
-    ViewData["Sub"] = creating ? "Lưu thông tin bài trước, sau đó thêm video, bài đọc hoặc tài liệu." : "Gắn nội dung, phân loại và xuất bản bài (US-12 đến US-14).";
+    ViewData["Sub"] = creating ? "Lưu thông tin bài trước, sau đó thêm video, bài đọc hoặc tài liệu." : "Gắn nội dung, phân loại và xuất bản bài.";
     string Transition(string to) => to switch
     {
         LessonStatus.Published => "Xuất bản",
@@ -118,7 +118,7 @@
                             <div class="muted" style="font-size:12.5px;overflow-wrap:anywhere">
                                 @if (content.FileUrl is not null)
                                 {
-                                    <a href="@content.FileUrl" target="_blank" rel="noopener">@(content.Detail ?? "Mở tệp")</a>
+                                    <a href="@content.FileUrl" target="_blank" rel="noopener noreferrer">@(content.Detail ?? "Mở tệp")</a>
                                 }
                                 else
                                 {
@@ -192,7 +192,7 @@
                 <div class="sl-row" style="justify-content:space-between;padding:8px 0"><span class="b">Trạng thái</span><span class="chip @LessonStatus.Tone(Model.Status)">@LessonStatus.Label(Model.Status)</span></div>
                 @if (Model.PublishedAt is { } published)
                 {
-                    <div class="muted" style="font-size:12.5px;margin-bottom:8px">Xuất bản @published.ToLocalTime().ToString("dd/MM/yyyy HH:mm")@(Model.ApprovedBy is null ? "" : " bởi " + Model.ApprovedBy)</div>
+                    <div class="muted" style="font-size:12.5px;margin-bottom:8px">Xuất bản @published.ToFamilyTime().ToString("dd/MM/yyyy HH:mm")@(Model.ApprovedBy is null ? "" : " bởi " + Model.ApprovedBy)</div>
                 }
                 <div class="banner t-b" style="font-size:13px;font-weight:600;margin-bottom:12px"><i class="ic ic-info"></i>Chỉ bài đã xuất bản mới hiện trong thư viện của phụ huynh. Cần ít nhất 1 nội dung.</div>
                 <div class="sl-col" style="gap:8px">

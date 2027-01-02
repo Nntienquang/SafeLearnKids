@@ -31,6 +31,8 @@ public class LessonRequestsController(AccountActivityLog activity, IServiceProvi
     public async Task<IActionResult> Create(LessonRequestForm form, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
+        // Several posts at once wait here, so the limit and duplicate checks below see each other's rows (BUG-045).
+        using var gate = await KeyedGate.EnterAsync($"family:{ParentId}", cancellationToken);
         form.Topic = form.Topic?.Trim() ?? "";
         form.Note = string.IsNullOrWhiteSpace(form.Note) ? null : form.Note.Trim();
         var gradeId = await db.GradeLevels.Where(item => item.Level == form.Grade).Select(item => (int?)item.Id).FirstOrDefaultAsync(cancellationToken);
@@ -91,13 +93,15 @@ public class LessonRequestsController(AccountActivityLog activity, IServiceProvi
         if (Db is not { } db) return View("SqlOnly");
         var request = await db.LessonRequests.FirstOrDefaultAsync(item => item.Id == id && item.ParentId == ParentId, cancellationToken);
         if (request is null) return NotFound();
-        if (request.Status != RequestState.Open)
+        // One statement that only removes a request still open, so it never undoes an admin's answer given meanwhile (BUG-045).
+        var removed = request.Status == RequestState.Open
+            ? await db.LessonRequests.Where(item => item.Id == id && item.ParentId == ParentId && item.Status == RequestState.Open).ExecuteDeleteAsync(cancellationToken)
+            : 0;
+        if (removed == 0)
         {
             TempData["Error"] = "Đề xuất đã được quản trị viên xử lý nên không rút được.";
             return RedirectToAction(nameof(Index));
         }
-        db.LessonRequests.Remove(request);
-        await db.SaveChangesAsync(cancellationToken);
         TempData["Info"] = "Đã rút đề xuất.";
         return RedirectToAction(nameof(Index));
     }

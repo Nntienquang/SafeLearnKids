@@ -65,6 +65,13 @@ public static class SchemaUpdater
         "IF COL_LENGTH(N'dbo.ContentSources', N'SyncRequestedAt') IS NULL ALTER TABLE dbo.ContentSources ADD SyncRequestedAt datetime2 NULL;",
         "IF COL_LENGTH(N'dbo.ContentSources', N'LastSyncResult') IS NULL ALTER TABLE dbo.ContentSources ADD LastSyncResult nvarchar(300) NULL;",
         // A second, child-friendly explanation of a question ("explain it another way"), written or AI-drafted and saved by an admin.
+        // The questions an attempt showed, fixed at its start (BUG-037).
+        "IF COL_LENGTH(N'dbo.QuizAttempts', N'QuestionIds') IS NULL ALTER TABLE dbo.QuizAttempts ADD QuestionIds nvarchar(2000) NULL;",
+        "IF COL_LENGTH(N'dbo.QuizAttempts', N'TimeLimitAtStart') IS NULL ALTER TABLE dbo.QuizAttempts ADD TimeLimitAtStart int NULL;",
+        "IF COL_LENGTH(N'dbo.QuizAttempts', N'QuestionPoints') IS NULL ALTER TABLE dbo.QuizAttempts ADD QuestionPoints nvarchar(2000) NULL;",
+        "IF COL_LENGTH(N'dbo.QuizAttempts', N'PassPercentAtStart') IS NULL ALTER TABLE dbo.QuizAttempts ADD PassPercentAtStart int NULL;",
+        // Lesson progress counted in parts (BUG-042).
+        "IF COL_LENGTH(N'dbo.LessonActivities', N'PartsCompleted') IS NULL ALTER TABLE dbo.LessonActivities ADD PartsCompleted int NULL;",
         "IF COL_LENGTH(N'dbo.Questions', N'KidExplanation') IS NULL ALTER TABLE dbo.Questions ADD KidExplanation nvarchar(1000) NULL;",
         "IF COL_LENGTH(N'dbo.Questions', N'KidExplanationBy') IS NULL ALTER TABLE dbo.Questions ADD KidExplanationBy nvarchar(100) NULL;",
         // Multiple-choice questions placed at chosen moments of a lesson video; the child answers before the rest of the video opens.
@@ -146,16 +153,77 @@ public static class SchemaUpdater
             );
             CREATE INDEX IX_AiUsageLogs_ParentId_CreatedAt ON dbo.AiUsageLogs(ParentId, CreatedAt);
         END
+        """,
+        // Columns and indexes the app relies on that older databases may miss (BUG-048): the avatar column, and indexes
+        // that start with the date for the audit and sign-in pages, which filter and sort by it.
+        "IF COL_LENGTH(N'dbo.Users', N'AvatarUrl') IS NULL ALTER TABLE dbo.Users ADD AvatarUrl nvarchar(300) NULL;",
+        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_AuditLogs_CreatedAt' AND object_id = OBJECT_ID(N'dbo.AuditLogs')) CREATE INDEX IX_AuditLogs_CreatedAt ON dbo.AuditLogs(CreatedAt DESC) INCLUDE (Action);",
+        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_LoginHistories_CreatedAt' AND object_id = OBJECT_ID(N'dbo.LoginHistories')) CREATE INDEX IX_LoginHistories_CreatedAt ON dbo.LoginHistories(CreatedAt DESC);",
+        // A child's answers to video questions are kept when the question is taken out of the video or the video is
+        // removed (BUG-017): the link to the checkpoint is cleared instead of the row being deleted.
         """
+        IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.CheckpointAnswers') AND name = N'VideoCheckpointId' AND is_nullable = 0)
+        BEGIN
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            ALTER TABLE dbo.CheckpointAnswers DROP CONSTRAINT FK_CheckpointAnswers_VideoCheckpoints;
+            DROP INDEX UX_CheckpointAnswers_Child_Checkpoint ON dbo.CheckpointAnswers;
+            DROP INDEX IX_CheckpointAnswers_VideoCheckpointId ON dbo.CheckpointAnswers;
+            ALTER TABLE dbo.CheckpointAnswers ALTER COLUMN VideoCheckpointId int NULL;
+            ALTER TABLE dbo.CheckpointAnswers WITH CHECK ADD CONSTRAINT FK_CheckpointAnswers_VideoCheckpoints
+                FOREIGN KEY (VideoCheckpointId) REFERENCES dbo.VideoCheckpoints(Id) ON DELETE SET NULL;
+            EXEC (N'CREATE UNIQUE INDEX UX_CheckpointAnswers_Child_Checkpoint ON dbo.CheckpointAnswers(ChildProfileId, VideoCheckpointId) WHERE VideoCheckpointId IS NOT NULL;');
+            CREATE INDEX IX_CheckpointAnswers_VideoCheckpointId ON dbo.CheckpointAnswers(VideoCheckpointId);
+            COMMIT TRANSACTION;
+        END
+        """,
+        // Missing foreign keys (BUG-048). No cascade: the app removes these rows itself, in the right order, and SQL
+        // Server refuses a second cascade path to the same table.
+        """
+        IF OBJECT_ID(N'dbo.FK_UserConsents_ChildProfiles', N'F') IS NULL
+        BEGIN
+            DELETE c FROM dbo.UserConsents c WHERE c.ChildProfileId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.ChildProfiles p WHERE p.Id = c.ChildProfileId);
+            ALTER TABLE dbo.UserConsents WITH CHECK ADD CONSTRAINT FK_UserConsents_ChildProfiles FOREIGN KEY (ChildProfileId) REFERENCES dbo.ChildProfiles(Id);
+        END
+        """,
+        """
+        IF OBJECT_ID(N'dbo.FK_CheckpointAnswers_Questions', N'F') IS NULL
+        BEGIN
+            DELETE a FROM dbo.CheckpointAnswers a WHERE NOT EXISTS (SELECT 1 FROM dbo.Questions q WHERE q.Id = a.QuestionId);
+            ALTER TABLE dbo.CheckpointAnswers WITH CHECK ADD CONSTRAINT FK_CheckpointAnswers_Questions FOREIGN KEY (QuestionId) REFERENCES dbo.Questions(Id);
+        END
+        """,
+        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_CheckpointAnswers_QuestionId' AND object_id = OBJECT_ID(N'dbo.CheckpointAnswers')) CREATE INDEX IX_CheckpointAnswers_QuestionId ON dbo.CheckpointAnswers(QuestionId);",
+        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_UserConsents_ChildProfileId' AND object_id = OBJECT_ID(N'dbo.UserConsents')) CREATE INDEX IX_UserConsents_ChildProfileId ON dbo.UserConsents(ChildProfileId);",
+        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_AuditLogs_Action_CreatedAt' AND object_id = OBJECT_ID(N'dbo.AuditLogs')) CREATE INDEX IX_AuditLogs_Action_CreatedAt ON dbo.AuditLogs(Action, CreatedAt DESC);"
     ];
 
     public static async Task RunAsync(SafeLearnDbContext db, ILogger logger, CancellationToken cancellationToken = default)
     {
         // Steps are compile-time constants in this file, never user input, so concatenating them is safe.
+        // Two instances starting together take turns, so neither runs a step while the other is half-way (BUG-048).
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "DECLARE @result int; EXEC @result = sp_getapplock @Resource = N'SafeLearnKids.SchemaUpdater', @LockMode = N'Exclusive', @LockOwner = N'Session', @LockTimeout = 120000; "
+                + "IF @result < 0 THROW 50001, N'Schema update lock not granted.', 1;", cancellationToken);
 #pragma warning disable EF1003
-        foreach (var step in Steps)
-            await db.Database.ExecuteSqlRawAsync("SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; " + step, cancellationToken);
+            foreach (var step in Steps)
+                await db.Database.ExecuteSqlRawAsync("SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; " + step, cancellationToken);
 #pragma warning restore EF1003
+        }
+        finally
+        {
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("IF APPLOCK_MODE(N'public', N'SafeLearnKids.SchemaUpdater', N'Session') <> N'NoLock' EXEC sp_releaseapplock @Resource = N'SafeLearnKids.SchemaUpdater', @LockOwner = N'Session';", CancellationToken.None);
+            }
+            finally
+            {
+                await db.Database.CloseConnectionAsync();
+            }
+        }
         logger.LogInformation("Database schema is up to date (family lessons, community library, lesson requests, search switch, PIN lock, background sync, kid explanations, video checkpoints, parent AI).");
     }
 }

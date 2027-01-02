@@ -5,7 +5,7 @@
     ViewData["Nav"] = "reports";
     ViewData["Crumb"] = Html.Raw("""Quản trị · Vận hành""");
     ViewData["Heading"] = """Xử lý báo cáo nội dung""";
-    ViewData["Sub"] = """Báo cáo từ bé và phụ huynh về nội dung không phù hợp (US-34).""";
+    ViewData["Sub"] = """Báo cáo từ bé và phụ huynh về nội dung không phù hợp.""";
     int Count(params string[] statuses) => statuses.Sum(status => Model.Counts.TryGetValue(status, out var count) ? count : 0);
 }
 @section Actions {
@@ -30,7 +30,7 @@
                 <span class="ib t-r"><i class="ic ic-flag"></i></span>
                 <div class="grow" style="min-width:200px">
                     <div class="b">@report.Target</div>
-                    <div class="muted" style="font-size:12.5px">@ReportStatus.Reason(report.Reason)@(report.Comment is null ? "" : " · \"" + report.Comment + "\"") · @report.From · @report.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</div>
+                    <div class="muted" style="font-size:12.5px">@ReportStatus.Reason(report.Reason)@(report.Comment is null ? "" : " · \"" + report.Comment + "\"") · @report.From · @report.CreatedAt.ToFamilyTime().ToString("dd/MM HH:mm")</div>
                 </div>
                 <span class="chip @ReportStatus.Tone(report.Status)">@ReportStatus.Label(report.Status)</span>
                 @if (report.LessonId is { } lessonId)

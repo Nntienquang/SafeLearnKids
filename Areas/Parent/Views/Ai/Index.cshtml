@@ -50,7 +50,7 @@
                     <span class="ib t-g"><i class="ic ic-key"></i></span>
                     <div class="grow">
                         <div class="b">@Model.KeyProvider ••••@Model.KeyHint</div>
-                        <div class="muted" style="font-size:12.5px">Lưu lúc @Model.KeySavedAt?.ToLocalTime().ToString("HH:mm dd/MM/yyyy") · đã mã hóa, không hiện lại toàn bộ</div>
+                        <div class="muted" style="font-size:12.5px">Lưu lúc @Model.KeySavedAt?.ToFamilyTime().ToString("HH:mm dd/MM/yyyy") · đã mã hóa, không hiện lại toàn bộ</div>
                     </div>
                     <form asp-action="DeleteKey" method="post" data-confirm="Xóa key riêng?" data-text="Các tính năng AI sẽ dùng lượt của gói." data-ok-label="Xóa" data-danger="true">
                         <button class="sl-btn sl-btn-sm" type="submit"><i class="ic ic-trash"></i>Xóa key</button>
@@ -70,7 +70,7 @@
             <p class="muted" style="margin:0 0 12px;font-size:13px">Không có key riêng thì dùng lượt: mỗi lần AI trả lời trừ 1 lượt, AI lỗi thì hoàn lượt. Tài khoản mới được tặng @AiPlans.FreeCredits lượt.</p>
             @if (!Model.SellingOpen)
             {
-                <div class="empty">Hệ thống chưa bật AI nên tạm chưa bán gói lượt. Bạn có thể dùng key riêng ở trên.</div>
+                <div class="empty">Hệ thống tạm chưa bán gói lượt AI. Bạn có thể dùng key riêng ở trên.</div>
             }
             else
             {
@@ -102,7 +102,7 @@
                 <div class="sl-row" style="gap:10px;padding:10px 0;border-top:1px solid var(--line)">
                     <div class="grow">
                         <div class="b">#@order.Id · @order.Plan · @order.Credits lượt</div>
-                        <div class="muted" style="font-size:12.5px">@order.AmountVnd.ToString("#,0", vn) đ · @order.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</div>
+                        <div class="muted" style="font-size:12.5px">@order.AmountVnd.ToString("#,0", vn) đ · @order.CreatedAt.ToFamilyTime().ToString("HH:mm dd/MM/yyyy")</div>
                     </div>
                     @if (order.Status == AiOrderStatus.Pending)
                     {
@@ -126,7 +126,7 @@
             {
                 <div style="padding:8px 0;border-top:1px solid var(--line);font-size:13px">
                     <div class="b">@(use.Feature == "QuestionSuggest" ? "Gợi ý câu hỏi" : use.Feature) @(use.Succeeded ? "" : "· không thành công")</div>
-                    <div class="muted">@AiSource.Label(use.Source)@(use.Model is null ? "" : " · " + use.Model) · @use.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM")</div>
+                    <div class="muted">@AiSource.Label(use.Source)@(use.Model is null ? "" : " · " + use.Model) · @use.CreatedAt.ToFamilyTime().ToString("HH:mm dd/MM")</div>
                 </div>
             }
             <partial name="_Pager" model='new PagerModel(Model.UsagePages, "upage", "usage", "Phân trang lần dùng AI")' />

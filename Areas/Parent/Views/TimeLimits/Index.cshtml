@@ -5,7 +5,7 @@
     ViewData["Nav"] = "time";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Giám sát""");
     ViewData["Heading"] = """Thời gian học""";
-    ViewData["Sub"] = """Máy chủ đếm giờ và tự dừng bài học khi hết giờ hoặc ngoài khung giờ (US-30 đến US-32).""";
+    ViewData["Sub"] = """Máy chủ đếm giờ và tự dừng bài học khi hết giờ hoặc ngoài khung giờ.""";
     string[] days = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
     var today = Model.Today;
     var total = today.LimitMinutes + today.ExtraMinutes;
@@ -77,7 +77,7 @@
             {
                 <div style="padding:12px 0;border-top:1px solid var(--line)">
                     <div class="b">@request.ChildName xin thêm @request.RequestedMinutes phút</div>
-                    <div class="muted" style="font-size:12.5px">@request.RequestedAt.ToLocalTime().ToString("HH:mm dd/MM")@(request.Reason is null ? "" : " · \"" + request.Reason + "\"")</div>
+                    <div class="muted" style="font-size:12.5px">@request.RequestedAt.ToFamilyTime().ToString("HH:mm dd/MM")@(request.Reason is null ? "" : " · \"" + request.Reason + "\"")</div>
                     <div class="sl-row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
                         <form asp-action="Decide" asp-route-id="@request.Id" method="post" class="sl-row" style="gap:8px">
                             <input type="hidden" name="decision" value="approve" /><input type="hidden" name="rowVersion" value="@request.RowVersion" />
@@ -98,7 +98,7 @@
             @foreach (var request in Model.Requests.Where(item => item.Status != RequestStatus.Pending).Take(5))
             {
                 <div class="sl-row" style="gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:13px">
-                    <span class="grow">@request.ChildName · @request.RequestedMinutes phút · @request.RequestedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                    <span class="grow">@request.ChildName · @request.RequestedMinutes phút · @request.RequestedAt.ToFamilyTime().ToString("dd/MM HH:mm")</span>
                     <span class="chip @RequestStatus.Tone(request.Status)">@RequestStatus.Label(request.Status)@(request.GrantedMinutes is { } granted && request.Status == RequestStatus.Approved ? $" {granted}p" : "")</span>
                 </div>
             }

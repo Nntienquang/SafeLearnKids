@@ -31,7 +31,7 @@
 .search{flex:1 1 260px;display:flex;align-items:center;gap:10px;height:46px;padding:0 16px;border-radius:15px;background:var(--surface);border:1px solid var(--line);color:var(--text-3);font-weight:500}
 .icbtn{width:46px;height:46px;border-radius:15px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--text-2);position:relative;flex:0 0 auto}
 .icbtn .dot{position:absolute;top:11px;right:12px;width:10px;height:10px;border-radius:5px;background:var(--rose);border:2px solid var(--surface)}
-.av{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;flex:0 0 auto}
+.av{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;background:var(--primary);flex:0 0 auto}
 img.av{object-fit:cover}
 .av-s{width:32px;height:32px;font-size:13px}
 .av-l{width:64px;height:64px;font-size:24px}
@@ -237,7 +237,7 @@ img.av{object-fit:cover}
 .inp::placeholder{color:var(--text-3);opacity:1}
 .inp:focus,.search:focus-within{border-color:var(--primary);box-shadow:0 0 0 4px var(--ring)}
 .app .inp:focus-visible,.app .search input:focus-visible{outline:0}
-.inp[readonly],.inp:disabled{background:var(--surface-2);color:var(--text-2);cursor:not-allowed}
+.inp[readonly],.inp:disabled{background-color:var(--surface-2);color:var(--text-2);cursor:not-allowed}
 .inp[readonly]:focus{border-color:var(--line);box-shadow:none}
 .inp-sm{height:44px}
 select.inp{appearance:none;-webkit-appearance:none;padding-right:42px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368718F' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}
@@ -260,3 +260,21 @@ button.chip{border:0;font-family:inherit;cursor:pointer}
 .legal-doc section a{color:var(--primary-text);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .legal-doc strong{color:var(--text)}
 @media (max-width:575.98px){.legal-doc{padding:22px 18px}}
+
+/* Backlog UI fixes (BUG-056/077/085/086/091) */
+select.inp{appearance:none!important;-webkit-appearance:none!important;-moz-appearance:none!important;max-width:100%}
+select.inp::-ms-expand{display:none}
+.app[data-theme="dark"] select.inp{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B4BCDD' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
+@media (forced-colors:active){select.inp{appearance:auto!important;-webkit-appearance:auto!important;background-image:none}}
+.card-h,.seg{flex-wrap:wrap}
+.k-btn{height:auto;min-height:58px;padding-top:10px;padding-bottom:10px;text-align:center}
+@media (max-width:575.98px){.sl-btn{white-space:normal;height:auto;min-height:44px;text-align:center}}
+.sl-card,.k-card,.card-flat,.chip{overflow-wrap:anywhere}
+/* Tables: a column is never narrower than its longest word and headings stay on one line, so on a phone the table scrolls
+   sideways inside its card instead of breaking words letter by letter (FIX-18). Long text still wraps. */
+.tbl td,.tbl th{overflow-wrap:break-word}
+.tbl .chip{overflow-wrap:normal}
+.tbl th{white-space:nowrap}
+.tbl td:not([colspan]){max-width:420px}
+.app[data-theme="dark"] .sl-nav .sl-badge{background:#E11D48}
+.app[data-theme="dark"] .k-pill.p{background:#5B3FE8}

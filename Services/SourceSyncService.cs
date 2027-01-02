@@ -52,14 +52,15 @@ public sealed class SourceSyncService(IHttpClientFactory http, IOptions<YouTubeO
         {
             result = new SyncResult(0, 0, 0, failure.Message);
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or XmlException or JsonException)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or XmlException or JsonException
+                                             or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
         {
             // The request URL carries the API key, so only the exception type is logged.
             logger.LogWarning("Could not sync content source {SourceId}: {Error}", source.Id, exception.GetType().Name);
             result = new SyncResult(0, 0, 0, "Không kết nối được tới YouTube hoặc dữ liệu không đọc được. Hãy thử lại sau.");
         }
-        source.LastSyncedAt = DateTime.UtcNow;
-        source.LastSyncError = result.Error;
+        // Only the videos are saved here. The sync columns of the source are written by the caller in one statement
+        // without the RowVersion check, so an admin editing the source during a sync is no conflict (BUG-023).
         await db.SaveChangesAsync(cancellationToken);
         return result;
     }
@@ -157,6 +158,10 @@ public sealed class SourceSyncService(IHttpClientFactory http, IOptions<YouTubeO
         }
         var entries = new List<Entry>();
         string? page = null;
+        // A bounded number of pages, and a page token seen twice ends the loop: YouTube answering empty pages with the
+        // same token must not keep the worker busy forever (BUG-039).
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pages = 0;
         do
         {
             using var list = await JsonAsync($"playlistItems?part=snippet,contentDetails&maxResults=50&playlistId={Uri.EscapeDataString(playlist)}"
@@ -170,7 +175,8 @@ public sealed class SourceSyncService(IHttpClientFactory http, IOptions<YouTubeO
                     Date(content.TryGetProperty("videoPublishedAt", out var at) ? at.GetString() : null)));
             }
             page = list.RootElement.TryGetProperty("nextPageToken", out var next) ? next.GetString() : null;
-        } while (page is not null && entries.Count < options.Value.MaxVideosPerSync);
+            if (page is not null && !seen.Add(page)) page = null;
+        } while (page is not null && entries.Count < options.Value.MaxVideosPerSync && ++pages < Math.Max(1, options.Value.MaxVideosPerSync / 50 + 2));
 
         // Durations and whether YouTube allows the video to play inside our page.
         var details = new Dictionary<string, (int? Duration, bool Embeddable)>();
@@ -179,16 +185,23 @@ public sealed class SourceSyncService(IHttpClientFactory http, IOptions<YouTubeO
             using var videos = await JsonAsync($"videos?part=contentDetails,status&id={string.Join(',', chunk)}", cancellationToken);
             foreach (var video in videos.RootElement.GetProperty("items").EnumerateArray())
             {
+                // A livestream or premiere has no duration yet: the video is kept without one instead of failing the sync (BUG-022).
                 int? seconds = null;
-                try
+                if (video.TryGetProperty("contentDetails", out var content) && content.TryGetProperty("duration", out var duration)
+                    && duration.ValueKind == JsonValueKind.String)
                 {
-                    seconds = (int)XmlConvert.ToTimeSpan(video.GetProperty("contentDetails").GetProperty("duration").GetString() ?? "").TotalSeconds;
+                    try
+                    {
+                        var length = XmlConvert.ToTimeSpan(duration.GetString() ?? "").TotalSeconds;
+                        seconds = length is > 0 and < int.MaxValue ? (int)length : null;
+                    }
+                    catch (FormatException)
+                    {
+                    }
                 }
-                catch (FormatException)
-                {
-                }
-                var embeddable = !video.TryGetProperty("status", out var status) || !status.TryGetProperty("embeddable", out var flag) || flag.GetBoolean();
-                details[video.GetProperty("id").GetString() ?? ""] = (seconds, embeddable);
+                var embeddable = !video.TryGetProperty("status", out var status) || !status.TryGetProperty("embeddable", out var flag)
+                    || flag.ValueKind != JsonValueKind.False;
+                if (video.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } videoId) details[videoId] = (seconds, embeddable);
             }
         }
         return entries.Select(entry => details.TryGetValue(entry.Id, out var extra) ? entry with { DurationSec = extra.Duration, Embeddable = extra.Embeddable } : entry).ToList();
@@ -269,8 +282,25 @@ public sealed class SourceSyncService(IHttpClientFactory http, IOptions<YouTubeO
             }
             else
             {
+                // A video renamed on YouTube, or no longer playable in other pages, is updated; if it now trips a
+                // blocked keyword or cannot be embedded it is blocked again for children (BUG-046).
                 video.CheckedAt = now;
                 video.DurationSec ??= entry.DurationSec;
+                var title = entry.Title.Length > 250 ? entry.Title[..250] : entry.Title;
+                if (video.Title != title) video.Title = title;
+                if (video.Status != VideoStatus.Blocked)
+                {
+                    var hit = keywords.FirstOrDefault(keyword => title.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+                    var reason = hit is not null ? $"Tự chặn khi đồng bộ: tiêu đề mới chứa từ khóa bị chặn \"{hit}\"."
+                        : !entry.Embeddable ? "Tự chặn khi đồng bộ: YouTube không còn cho phát video này trong trang khác." : null;
+                    if (reason is not null)
+                    {
+                        video.Status = VideoStatus.Blocked;
+                        video.ReviewNote = reason;
+                        video.ReviewedAt = now;
+                        blocked++;
+                    }
+                }
             }
             if (video.SourceVideoSources.All(link => link.SourceId != source.Id))
                 video.SourceVideoSources.Add(new SourceVideoSource { SourceId = source.Id, DiscoveredAt = now });

@@ -5,21 +5,38 @@
     ViewData["Nav"] = "history";
     ViewData["Crumb"] = Html.Raw("""Phụ huynh · Giám sát""");
     ViewData["Heading"] = """Lịch sử học""";
-    ViewData["Sub"] = """Bé đã học gì, bao lâu, tìm gì và báo cáo nội dung nào (US-29, US-33).""";
+    ViewData["Sub"] = """Bé đã học gì, bao lâu, tìm gì và báo cáo nội dung nào.""";
     var maxMinutes = Math.Max(1, Model.Days.Max(day => day.Minutes));
 }
 @section Actions {
-<a class="sl-btn" asp-action="Export" asp-route-child="@Model.Child.Id"><i class="ic ic-download"></i>Xuất CSV</a>
+<a class="sl-btn" asp-action="Export" asp-route-child="@Model.Child.Id" asp-route-subject="@Model.Filter.Subject" asp-route-from="@Model.Filter.From?.ToString("yyyy-MM-dd")" asp-route-to="@Model.Filter.To?.ToString("yyyy-MM-dd")"><i class="ic ic-download"></i>Xuất CSV</a>
 }
 @if (Model.Children.Count > 1)
 {
     <nav class="sl-row" style="gap:8px;flex-wrap:wrap;margin-bottom:16px" aria-label="Chọn bé">
         @foreach (var child in Model.Children)
         {
-            <a class="sl-btn sl-btn-sm @(child.Id == Model.Child.Id ? "sl-btn-p" : "")" asp-action="Index" asp-route-child="@child.Id" aria-current="@(child.Id == Model.Child.Id ? "page" : null)">@child.Name</a>
+            <a class="sl-btn sl-btn-sm @(child.Id == Model.Child.Id ? "sl-btn-p" : "")" asp-action="Index" asp-route-child="@child.Id" asp-route-from="@Model.Filter.From?.ToString("yyyy-MM-dd")" asp-route-to="@Model.Filter.To?.ToString("yyyy-MM-dd")" aria-current="@(child.Id == Model.Child.Id ? "page" : null)">@child.Name</a>
         }
     </nav>
 }
+<form method="get" asp-action="Index" class="sl-row" style="gap:10px;flex-wrap:wrap;margin-bottom:16px" aria-label="Lọc bài học và bài tập">
+    <input type="hidden" name="child" value="@Model.Child.Id" />
+    <select class="inp inp-sm" name="subject" aria-label="Môn học" style="width:auto">
+        <option value="">Mọi môn</option>
+        @foreach (var (id, name) in Model.Subjects)
+        {
+            <option value="@id" selected="@(Model.Filter.Subject == id)">@name</option>
+        }
+    </select>
+    <label class="sl-row" style="gap:6px;font-size:13px">Từ <input class="inp inp-sm" type="date" name="from" value="@Model.Filter.From?.ToString("yyyy-MM-dd")" style="width:auto" /></label>
+    <label class="sl-row" style="gap:6px;font-size:13px">Đến <input class="inp inp-sm" type="date" name="to" value="@Model.Filter.To?.ToString("yyyy-MM-dd")" style="width:auto" /></label>
+    <button class="sl-btn sl-btn-sm" type="submit"><i class="ic ic-filter"></i>Lọc bài học, bài tập</button>
+    @if (Model.Filter.Any)
+    {
+        <a class="sl-btn sl-btn-sm" asp-action="Index" asp-route-child="@Model.Child.Id">Bỏ lọc</a>
+    }
+</form>
 <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
     <div class="sl-col" style="flex:2 1 520px;min-width:0;gap:16px">
         <div class="sl-card" id="lessons" style="padding:6px 0;overflow-x:auto">
@@ -30,14 +47,14 @@
                     {
                         <tr>
                             <td><div class="b">@row.Title</div><div class="muted" style="font-size:12.5px">@row.Subject</div></td>
-                            <td class="muted">@row.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                            <td class="muted">@row.UpdatedAt.ToFamilyTime().ToString("dd/MM HH:mm")</td>
                             <td class="b">@row.WatchMinutes phút</td>
                             <td><span class="chip @(row.Status == "Completed" ? "t-g" : "t-b")">@(row.Status == "Completed" ? "Hoàn thành" : $"Đang học {row.Percent}%")</span></td>
                         </tr>
                     }
                     @if (Model.Lessons.Count == 0)
                     {
-                        <tr><td colspan="4"><div class="empty">@Model.Child.Name chưa học bài nào</div></td></tr>
+                        <tr><td colspan="4"><div class="empty">@(Model.Filter.Any ? "Không có bài học nào khớp bộ lọc" : $"{Model.Child.Name} chưa học bài nào")</div></td></tr>
                     }
                 </tbody>
             </table>
@@ -50,7 +67,7 @@
                 <a class="sl-row" style="gap:10px;padding:10px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;flex-wrap:wrap" asp-action="Result" asp-route-id="@attempt.Id">
                     <div class="grow" style="min-width:180px">
                         <div class="b">@attempt.Quiz</div>
-                        <div class="muted" style="font-size:12.5px">@attempt.Lesson · @attempt.SubmittedAt.ToLocalTime().ToString("dd/MM HH:mm") · @attempt.Correct/@attempt.Total câu đúng@(attempt.Assigned ? " · ba mẹ giao" : "")@(attempt.Late ? " · nộp muộn" : "")</div>
+                        <div class="muted" style="font-size:12.5px">@attempt.Lesson · @attempt.SubmittedAt.ToFamilyTime().ToString("dd/MM HH:mm") · @attempt.Correct/@attempt.Total câu đúng@(attempt.Assigned ? " · ba mẹ giao" : "")@(attempt.Late ? " · nộp muộn" : "")</div>
                     </div>
                     <span class="chip @(attempt.Passed == true ? "t-g" : "t-a")">@((attempt.Score ?? 0).ToString("0.#"))% · @(attempt.Passed == true ? "Đạt" : "Chưa đạt")</span>
                     <i class="ic ic-chevr" aria-hidden="true"></i>
@@ -58,7 +75,7 @@
             }
             @if (Model.Attempts.Count == 0)
             {
-                <p class="muted" style="margin:0">@Model.Child.Name chưa làm bài tập nào.</p>
+                <p class="muted" style="margin:0">@(Model.Filter.Any ? "Không có bài tập nào khớp bộ lọc." : $"{Model.Child.Name} chưa làm bài tập nào.")</p>
             }
             <partial name="_Pager" model='new PagerModel(Model.AttemptPages, "apage", "quizzes", "Phân trang bài tập đã làm")' />
         </div>
@@ -68,7 +85,7 @@
             {
                 <div class="sl-row" style="gap:10px;padding:8px 0;border-top:1px solid var(--line)">
                     <span class="grow">"@search.Query"</span>
-                    <span class="muted" style="font-size:12.5px">@search.At.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                    <span class="muted" style="font-size:12.5px">@search.At.ToFamilyTime().ToString("dd/MM HH:mm")</span>
                     <span class="chip @(search.Blocked ? "t-r" : "t-n")">@(search.Blocked ? "Từ khóa bị chặn" : $"{search.Results} kết quả")</span>
                 </div>
             }
@@ -97,7 +114,7 @@
             {
                 <div style="padding:10px 0;border-top:1px solid var(--line)">
                     <div class="sl-row" style="gap:8px"><span class="b grow">@report.Target</span><span class="chip @ReportStatus.Tone(report.Status)">@ReportStatus.Label(report.Status)</span></div>
-                    <div class="muted" style="font-size:12.5px">@ReportStatus.Reason(report.Reason)@(report.Comment is null ? "" : " · \"" + report.Comment + "\"") · @report.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</div>
+                    <div class="muted" style="font-size:12.5px">@ReportStatus.Reason(report.Reason)@(report.Comment is null ? "" : " · \"" + report.Comment + "\"") · @report.CreatedAt.ToFamilyTime().ToString("dd/MM HH:mm")</div>
                     @if (report.Resolution is not null)
                     {
                         <div style="font-size:12.5px;margin-top:4px">Quản trị viên: @report.Resolution</div>

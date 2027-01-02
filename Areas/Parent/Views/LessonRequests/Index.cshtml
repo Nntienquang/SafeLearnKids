@@ -82,7 +82,7 @@
         {
             <div style="padding:10px 0;border-top:1px solid var(--line)">
                 <div class="sl-row" style="gap:8px;flex-wrap:wrap"><span class="b grow">@row.Topic</span><span class="chip @RequestState.Tone(row.Status)">@RequestState.Label(row.Status)</span></div>
-                <div class="muted" style="font-size:12.5px">@row.Subject · Lớp @row.Grade · @row.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy") · @row.Votes gia đình cùng cần</div>
+                <div class="muted" style="font-size:12.5px">@row.Subject · Lớp @row.Grade · @row.CreatedAt.ToFamilyTime().ToString("dd/MM/yyyy") · @row.Votes gia đình cùng cần</div>
                 @if (row.Reply is not null)
                 {
                     <p style="margin:6px 0 0;font-size:13px">Quản trị viên: @row.Reply</p>

@@ -38,7 +38,7 @@
     }
     @if (!today.Allowed && minutesOut && latest is not { Status: RequestStatus.Pending } && Model.RequestsToday < 3)
     {
-        <form asp-action="RequestTime" method="post" style="display:flex;flex-direction:column;gap:12px;width:100%;max-width:420px">
+        <form asp-route-kid="@ViewData["KidId"]" asp-action="RequestTime" method="post" style="display:flex;flex-direction:column;gap:12px;width:100%;max-width:420px">
             <fieldset style="border:0;padding:0;margin:0">
                 <legend class="b" style="margin:0 auto 10px">Con muốn xin thêm bao nhiêu phút?</legend>
                 <div class="sl-row" style="gap:8px;justify-content:center;flex-wrap:wrap">

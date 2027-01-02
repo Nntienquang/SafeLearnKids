@@ -47,19 +47,24 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
         if (row is null) return NotFound();
         var lesson = await shared.Select(item => new
         {
-            item.Summary, item.LessonType, item.DurationMin,
+            item.Summary, item.LessonType, item.DurationMin, item.RowVersion,
             Contents = item.LessonContents.OrderBy(content => content.SortOrder).ThenBy(content => content.Id).Select(content => new
             {
                 content.ContentKind, content.Title, content.Body, content.FileUrl, content.FileName,
-                VideoId = content.SourceVideo != null && content.SourceVideo.Status == "Approved" ? content.SourceVideo.VideoId : null
+                // Same rule as for children: a video of a suspended source does not play (BUG-046).
+                VideoId = content.SourceVideo != null && content.SourceVideo.Status == "Approved"
+                    && (!content.SourceVideo.SourceVideoSources.Any() || content.SourceVideo.SourceVideoSources.Any(link => link.Source.Status == "Approved"))
+                    ? content.SourceVideo.VideoId : null
             }).ToList()
-        }).FirstAsync(cancellationToken);
+        }).FirstOrDefaultAsync(cancellationToken);
+        if (lesson is null) return NotFound();
         return View(new CommunityPreviewViewModel
         {
             Lesson = row,
             Summary = lesson.Summary,
             LessonType = lesson.LessonType,
             DurationMin = lesson.DurationMin,
+            RowVersion = Convert.ToBase64String(lesson.RowVersion ?? []),
             Contents = lesson.Contents.Where(content => content.ContentKind != "Video" || (content.VideoId is not null && SourceUrl.EmbedId().IsMatch(content.VideoId)))
                 .Select(content => new LibraryContent(content.ContentKind, content.Title, content.Body, content.VideoId, content.FileUrl, content.FileName)).ToList(),
             Questions = await FamilyLessonService.QuestionRows(db.Questions.AsNoTracking().Where(item => item.LessonId == id && item.Status == QuestionStatus.Published))
@@ -70,11 +75,14 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
     // approve: everyone may use it. reject: stays with the family, with a reason. withdraw: an approved lesson leaves the community.
     [HttpPost("admin-community/{id:int}")]
     [EnableRateLimiting("account")]
-    public async Task<IActionResult> Decide(int id, [FromForm] string? decision, [FromForm] string? note, CancellationToken cancellationToken)
+    public async Task<IActionResult> Decide(int id, [FromForm] string? decision, [FromForm] string? note, [FromForm] string? rowVersion, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
         var lesson = await db.Lessons.FirstOrDefaultAsync(item => item.Id == id && item.OwnerParentId != null && item.ShareStatus != null, cancellationToken);
         if (lesson is null) return NotFound();
+        // The decision is about the version the admin read: if the family edited the lesson since, look again (BUG-010).
+        if (!Concurrency.Expect(db.Entry(lesson).Property(item => item.RowVersion), rowVersion))
+            return Stale(id);
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         string? problem = decision switch
         {
@@ -86,6 +94,7 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
             "approve" or "reject" or "withdraw" => note is { Length: > 500 } ? "Ghi chú tối đa 500 ký tự." : null,
             _ => "Chọn duyệt, từ chối hoặc gỡ."
         };
+        if (problem is null && decision == "approve") problem = await FamilyLessonService.CommunityProblemAsync(db, id, cancellationToken);
         if (problem is not null)
         {
             TempData["Error"] = problem;
@@ -103,7 +112,14 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
             _ => ($"Bài \"{lesson.Title}\" đã được gỡ khỏi kho cộng đồng", note)
         };
         NotificationWriter.Add(db, lesson.OwnerParentId!, "System", FamilyLessonService.Cut(title, 120), body, $"/family-lessons/{id}#share");
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Stale(id);
+        }
         await activity.ContentActionAsync(ActorId, "Lesson", id, decision switch { "approve" => "CommunityApprove", "reject" => "CommunityReject", _ => "CommunityWithdraw" },
             $"{lesson.Title}{(note is null ? "" : " · " + note)}");
         TempData["Info"] = decision switch
@@ -113,6 +129,12 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
             _ => "Đã gỡ bài khỏi kho cộng đồng."
         };
         return RedirectToAction(nameof(Index));
+    }
+
+    private IActionResult Stale(int id)
+    {
+        TempData["Error"] = "Gia đình vừa sửa bài này. Xem lại bản mới rồi quyết định.";
+        return RedirectToAction(nameof(Preview), new { id });
     }
 
     // ---------- B: lesson requests ----------
@@ -173,7 +195,17 @@ public class CommunityController(UserManager<ApplicationUser> users, AccountActi
         var link = lessonId is { } done ? $"/lesson-detail/{done}" : "/lesson-requests";
         foreach (var family in request.Votes.Select(vote => vote.ParentId).Append(request.ParentId).Distinct())
             NotificationWriter.Add(db, family, "System", title, reply, link);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // The chosen lesson or the request was removed a moment ago (BUG-049).
+            db.ChangeTracker.Clear();
+            TempData["Error"] = "Chưa lưu được: bài học hoặc đề xuất vừa thay đổi. Trang đã tải lại.";
+            return RedirectToAction(nameof(Requests));
+        }
         await activity.ContentActionAsync(ActorId, "LessonRequest", id, "LessonRequestHandle", $"{status} · {request.Topic}");
         TempData["Info"] = $"Đã cập nhật và báo cho {request.Votes.Count + 1} gia đình.";
         return RedirectToAction(nameof(Requests), new { status = RequestState.Open });

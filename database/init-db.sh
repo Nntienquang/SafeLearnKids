@@ -25,7 +25,13 @@ run -Q "IF DB_ID(N'$DB') IS NULL CREATE DATABASE [$DB];"
 has_schema=$(run -d "$DB" -h -1 -W -Q "SET NOCOUNT ON; SELECT CASE WHEN OBJECT_ID(N'dbo.Users') IS NULL THEN 0 ELSE 1 END;")
 if [ "$has_schema" = "0" ]; then
     echo "Creating the schema..."
-    run -d "$DB" -i "${SQL_DIR:-/database}/01-schema.sql"
+    # One transaction for the whole file (one sqlcmd session runs all three inputs): an error or an interrupted run
+    # rolls everything back, so a half-made schema can never pass the dbo.Users check on the next start (BUG-074).
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    printf 'SET XACT_ABORT ON;\nBEGIN TRANSACTION;\nGO\n' > "$work/begin.sql"
+    printf 'GO\nIF @@TRANCOUNT > 0 COMMIT TRANSACTION;\nGO\n' > "$work/commit.sql"
+    run -d "$DB" -i "$work/begin.sql,${SQL_DIR:-/database}/01-schema.sql,$work/commit.sql"
 else
     echo "Schema already present, skipping 01-schema.sql."
 fi

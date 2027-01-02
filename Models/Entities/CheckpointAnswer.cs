@@ -9,9 +9,11 @@ public class CheckpointAnswer
 
     public int ChildProfileId { get; set; }
 
-    public int VideoCheckpointId { get; set; }
+    // Null once the question was taken out of the video (or the video removed): the answer stays as the child's history (BUG-017).
+    public int? VideoCheckpointId { get; set; }
 
-    // Kept as plain values (no foreign key) so the answer survives an edit of the question's options.
+    // The question has a foreign key (a question with answers cannot be deleted); the option stays a plain value
+    // so the answer survives an edit of the question's options.
     public int QuestionId { get; set; }
 
     public int? SelectedOptionId { get; set; }
@@ -29,5 +31,5 @@ public class CheckpointAnswer
 
     public virtual ChildProfile ChildProfile { get; set; } = null!;
 
-    public virtual VideoCheckpoint VideoCheckpoint { get; set; } = null!;
+    public virtual VideoCheckpoint? VideoCheckpoint { get; set; }
 }

@@ -34,7 +34,22 @@ public static class ChildConsent
         row.RevokedAt = null;
         row.DecidedAt = now;
         row.IpAddress = ipAddress;
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException) when (db.Entry(row).State == EntityState.Added)
+        {
+            // A second tab recorded the same consent first (unique row per parent and child): update that one (BUG-045).
+            db.Entry(row).State = EntityState.Detached;
+            var saved = await Row(db, parentId, childId, cancellationToken) ?? throw new InvalidOperationException("Consent row missing.");
+            saved.Decision = Accepted;
+            saved.AcceptedAt = now;
+            saved.RevokedAt = null;
+            saved.DecidedAt = now;
+            saved.IpAddress = ipAddress;
+            await db.SaveChangesAsync(cancellationToken);
+        }
     }
 
     // False when there was no accepted consent to withdraw.

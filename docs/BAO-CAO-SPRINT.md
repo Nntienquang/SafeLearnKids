@@ -207,6 +207,26 @@ Mẹo đọc code nhanh:
 - Test: `smoke-parent-ai.py` (PAI-01 → PAI-37, dùng server AI giả).
 - Hướng phát triển: cổng thanh toán thật, trang doanh thu cho admin, admin chỉnh giá gói.
 
+**Sửa lỗi theo danh sách rà soát của nhóm (MASTER_BUG_BACKLOG, 93 lỗi)**: sửa theo 3 đợt, test hồi quy ở `scripts/smoke-backlog.py`.
+- Đợt 1 (P0 và P1 chính): tài liệu bài riêng tư chỉ mở được khi có quyền (`/uploads` cần đăng nhập), khóa chế độ trẻ trên máy chủ (`Services/ChildModeFilter.cs`, cookie bé được ký), thanh toán mô phỏng tắt mặc định (`Ai:SimulatedCheckout`), xóa nguồn bị ngưng không mở lại video của nó, bắt buộc phiên bản dòng (RowVersion) khi sửa, khóa theo khóa (`Services/KeyedGate.cs`) chống bấm đúp/đua dữ liệu.
+- Đợt 2 (đồng thời và dữ liệu): duyệt bài cộng đồng, nguồn, video và yêu cầu dữ liệu kiểm trạng thái admin đã thấy; giờ theo múi giờ gia đình (`FamilyClock.cs`, `App:TimeZone`); bài tập giữ đúng bộ câu đã phát (`QuizAttempts.QuestionIds`); hàng đợi email có làn ưu tiên; AI tách địa chỉ Anthropic/Gemini, hoàn lượt khi lỗi; ảnh tải lên bị xóa EXIF/metadata (`Services/ImageMetadata.cs`); đổi mật khẩu/PIN có khóa khi nhập sai nhiều lần (`Services/PasswordGuard.cs`); CSP đầy đủ, cập nhật gói EF/Identity; backup và khởi tạo DB an toàn hơn.
+- Đợt 3 (giao diện): chữ được cắt khoảng trắng trước khi kiểm tra và thông báo kiểm tra bằng tiếng Việt (`Services/FormInput.cs`); bỏ mã US-xx trên phụ đề; responsive cho điện thoại nhỏ, in báo cáo từ chế độ tối, mũi tên select, avatar; modal focus vào nút Hủy, trình xem PDF hủy lượt vẽ cũ, đáp án bài tập giữ khi tải lại trang.
+- Đợt 4 (hoàn thiện), test ở `scripts/smoke-backlog2.py`:
+  - Tiến độ bài học lưu theo **số phần** (`LessonActivities.PartsCompleted`): thêm hoặc bớt phần khi bé đang học không làm nhảy cóc, bài nhiều phần không kẹt ở 0%, và chỉ bấm "Hoàn thành" được khi đã học hết số phần hiện có.
+  - Mỗi lượt làm bài tập giữ giới hạn thời gian lúc bắt đầu (`QuizAttempts.TimeLimitAtStart`), nên đổi giờ giữa chừng không chấm sai.
+  - Câu trả lời giữa video của bé được giữ lại khi gỡ câu hỏi khỏi video hoặc xóa video (FK `ON DELETE SET NULL`).
+  - Bổ sung khóa ngoại `UserConsents → ChildProfiles` và `CheckpointAnswers → Questions`, cấu hình EF tương ứng.
+  - Giới hạn 40 phần mỗi bài gia đình; hàng đợi đồng bộ nguồn không nhận trùng.
+  - Bắt lỗi lưu đồng thời ở xử lý yêu cầu dữ liệu và đề xuất bài.
+  - Bỏ câu hỏi bé đã trả lời thì gỡ luôn mốc trong video; xóa tài khoản ẩn email trong mọi lần đăng nhập của tài khoản (cả địa chỉ cũ).
+  - Script test chạy được trên DB trắng tạo từ `database/*.sql`: 20/20 bộ đạt trên cả DB dev (1.328 PASS) và DB trắng (1.327 PASS).
+- Đợt 5 (báo cáo QA trên commit 7d96869), test ở `scripts/smoke-qa-fixes.py`:
+  - Mỗi lượt làm bài tập giữ bộ câu, điểm từng câu và điểm đạt lúc bắt đầu (`QuizAttempts.QuestionPoints`, `PassPercentAtStart`); app tự thêm hai cột khi khởi động.
+  - Giờ học không vượt giới hạn ngày; form và nhịp báo giờ gửi kèm `?kid=`, nên tab cũ của bé này không ghi vào bé khác.
+  - Hai admin khóa hoặc hạ quyền nhau cùng lúc thì luôn còn một admin. Ảnh đại diện chỉ chủ tài khoản và admin mở được. Trong chế độ trẻ, tệp bài nháp bị đóng.
+  - `/history` lọc theo môn và khoảng ngày, áp dụng cả cho CSV.
+  - Bài đã giao vẫn mở được dù ngoài lớp hoặc môn đang chọn (chủ ý); khi đổi hồ sơ, phụ huynh được nhắc số bài này.
+
 ---
 
 ## Triển khai và kiểm thử (nếu bị hỏi)

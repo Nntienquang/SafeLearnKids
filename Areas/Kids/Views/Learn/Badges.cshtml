@@ -28,7 +28,7 @@
             <span class="k-note">@badge.Description</span>
             @if (badge.Earned)
             {
-                <span class="chip t-g">Đạt ngày @badge.AwardedAt!.Value.ToLocalTime().ToString("dd/MM/yyyy")</span>
+                <span class="chip t-g">Đạt ngày @badge.AwardedAt!.Value.ToFamilyTime().ToString("dd/MM/yyyy")</span>
             }
             else
             {

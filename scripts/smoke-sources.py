@@ -152,6 +152,15 @@ def video_status(video):
     return sql(f"SELECT Status FROM dbo.SourceVideos WHERE VideoId=N'{video}';")
 
 
+def seen_source(source):
+    """The status the admin's page showed, posted back so a stale decision is refused (BUG-010)."""
+    return ("from", sql(f"SELECT Status FROM dbo.ContentSources WHERE Id={source};"))
+
+
+def seen_video(video):
+    return ("from", sql(f"SELECT Status FROM dbo.SourceVideos WHERE Id={video};"))
+
+
 def feed_checks(url, directory):
     with smoke.running_app(url, directory, {"YouTube__FeedBaseUrl": FAKE + "/feeds/videos.xml", "YouTube__ApiKey": ""}) as anonymous:
         for email, name in ((ADMIN, "Source admin"), (PARENT, "Source parent"), (OTHER, "Source other")):
@@ -205,16 +214,18 @@ def feed_checks(url, directory):
               "the rule engine scores the source")
         score = float(sql(f"SELECT Score FROM dbo.CurationSuggestions WHERE SourceId={playlist};"))
         check(score < 75 and "Đây chỉ là gợi ý" in admin.request(page)[2], "the blocked keyword lowers the score and the page says admins decide")
-        check(form(admin, page, f"{page}/status", [("to", "Rejected"), ("note", "")])[0] == 302
+        check(form(admin, page, f"{page}/status", [("to", "Rejected"), ("note", ""), seen_source(playlist)])[0] == 302
               and sql(f"SELECT Status FROM dbo.ContentSources WHERE Id={playlist};") == "Suggested", "rejecting needs a reason")
-        check(form(admin, page, f"{page}/status", [("to", "Approved")])[0] == 302
+        check(form(admin, page, f"{page}/status", [("to", "Suspended"), ("note", "Cu"), ("from", "Approved")])[0] == 302
+              and sql(f"SELECT Status FROM dbo.ContentSources WHERE Id={playlist};") == "Suggested", "a decision made on a stale page is refused (BUG-010)")
+        check(form(admin, page, f"{page}/status", [("to", "Approved"), seen_source(playlist)])[0] == 302
               and sql(f"SELECT Status FROM dbo.ContentSources WHERE Id={playlist} AND ReviewedById IS NOT NULL;") == "Approved", "Admin approves the source")
         check(sql(f"SELECT Status FROM dbo.CurationSuggestions WHERE SourceId={playlist};") == "Dismissed", "approving against a low score closes the suggestion as dismissed")
 
         videos = "/admin-videos"
         video0 = sql(f"SELECT Id FROM dbo.SourceVideos WHERE VideoId=N'{VIDEOS[0]}';")
-        check(form(admin, videos, f"/admin-videos/{video0}/status", [("to", "Blocked"), ("note", "")])[0] == 302 and video_status(VIDEOS[0]) == "Pending", "blocking a video needs a reason")
-        check(form(admin, videos, f"/admin-videos/{video0}/status", [("to", "Approved"), ("back", "https://evil.example/")])[1].get("Location", "").startswith("/admin-videos")
+        check(form(admin, videos, f"/admin-videos/{video0}/status", [("to", "Blocked"), ("note", ""), seen_video(video0)])[0] == 302 and video_status(VIDEOS[0]) == "Pending", "blocking a video needs a reason")
+        check(form(admin, videos, f"/admin-videos/{video0}/status", [("to", "Approved"), ("back", "https://evil.example/"), seen_video(video0)])[1].get("Location", "").startswith("/admin-videos")
               and video_status(VIDEOS[0]) == "Approved", "Admin approves a video and is never redirected off-site")
         queue = admin.request(f"/admin-videos?source={playlist}")[2]
         check(VIDEOS[2] in queue and VIDEOS[0] not in queue, "the review queue lists pending videos")
@@ -238,16 +249,15 @@ def feed_checks(url, directory):
         # Ids that cannot exist, so a missing limit could never touch real videos.
         bulk(*[("ids", str(2_000_000_000 + i)) for i in range(201)], ("to", "Approved"))
         check("tối đa 200 video" in admin.request(f"/admin-videos?source={playlist}")[2], "more than 200 videos at once is refused")
-        form(admin, "/admin-videos", f"/admin-videos/{video2}/status", [("to", "Pending")])
+        form(admin, "/admin-videos", f"/admin-videos/{video2}/status", [("to", "Pending"), seen_video(video2)])
         check(video_status(VIDEOS[2]) == "Pending", "the queue is back as before")
-        # The content form only appears when editing a saved lesson.
-        editor = "/admin-lesson/" + sql("SELECT TOP 1 Id FROM dbo.Lessons ORDER BY Id;")
-        check(f'<option value="{video0}">' in admin.request(editor, raw=True)[2], "lesson editors can pick the approved video")
 
         sql("INSERT dbo.Lessons(SubjectId, GradeLevelId, Title, Summary, LessonType, DurationMin, SortOrder, Status, CreatedById, CreatedAt, UpdatedAt, PublishedAt) "
             f"SELECT TOP 1 sg.SubjectId, sg.GradeLevelId, N'{TAG}', N'Bài thử nguồn', N'Video', 5, 99, N'Published', N'{admin_id}', SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME() "
             "FROM dbo.SubjectGrades sg JOIN dbo.Subjects s ON s.Id=sg.SubjectId WHERE s.IsActive=1;")
         lesson = sql(f"SELECT Id FROM dbo.Lessons WHERE Title=N'{TAG}';")
+        # The content form only appears when editing a saved lesson; use the test's own one, so a blank database works too (BUG-065).
+        check(f'<option value="{video0}">' in admin.request(f"/admin-lesson/{lesson}", raw=True)[2], "lesson editors can pick the approved video")
         sql(f"INSERT dbo.LessonContents(LessonId, ContentKind, Title, SourceVideoId, SortOrder) VALUES ({lesson}, N'Video', N'Video thử', {video0}, 1);")
         detail = f"/lesson-detail/{lesson}"
         embedded = lambda client: f"embed/{VIDEOS[0]}" in client.request(detail, raw=True)[2]
@@ -277,17 +287,17 @@ def feed_checks(url, directory):
         check(suggest(parent, f"https://www.youtube.com/playlist?list={mine[5]}", "Quá nhiều")[0] == 200 and source_id(mine[5]) == "", "pending suggestions per family are limited")
         check(PARENT in admin.request("/admin-curate?status=Suggested")[2], "admins see who suggested a source")
         first = source_id(mine[0])
-        form(admin, f"/admin-sources/{first}", f"/admin-sources/{first}/status", [("to", "Rejected"), ("note", "Không phù hợp lứa tuổi")])
+        form(admin, f"/admin-sources/{first}", f"/admin-sources/{first}/status", [("to", "Rejected"), ("note", "Không phù hợp lứa tuổi"), seen_source(first)])
         check("Không phù hợp lứa tuổi" in parent.request(sources)[2], "the family sees why its suggestion was rejected")
 
         check(form(admin, page, f"{page}/delete")[0] == 302 and source_id(PLAYLIST) == playlist, "an approved source cannot be deleted")
-        check(form(admin, page, f"{page}/status", [("to", "Suspended"), ("note", "Kiểm tra lại")])[0] == 302
+        check(form(admin, page, f"{page}/status", [("to", "Suspended"), ("note", "Kiểm tra lại"), seen_source(playlist)])[0] == 302
               and sql(f"SELECT Status FROM dbo.ContentSources WHERE Id={playlist};") == "Suspended", "Admin suspends the source")
         check(not embedded(parent) and not embedded(other), "videos of a suspended source stop playing")
         check("nguồn bị tạm ngưng" in admin.request(f"/admin-lesson/{lesson}")[2], "the lesson editor flags the unavailable video")
         check(form(admin, page, f"{page}/delete")[0] == 302 and source_id(PLAYLIST) == "", "a suspended source can be deleted")
         check(sql(f"SELECT COUNT(*) FROM dbo.ParentSources WHERE SourceId={playlist};") == "0"
-              and video_status(VIDEOS[0]) == "Approved", "deleting a source removes family choices and keeps the videos")
+              and video_status(VIDEOS[0]) == "Blocked", "deleting a source removes family choices and keeps its videos, blocked (BUG-004)")
         sql(f"DELETE FROM dbo.Lessons WHERE Id={lesson};")
         approved = sql("SELECT COUNT(*) FROM dbo.ContentSources WHERE Status=N'Approved' AND Platform<>N'Website';")
         # Bulk sync touches sources the test did not create; keep their sync columns to restore afterwards.
@@ -336,9 +346,13 @@ def single_checks(url, directory):
         quick = sql(f"SELECT Id FROM dbo.SourceVideos WHERE VideoId=N'{QUICK}';")
         check(video_status(QUICK) == "Approved" and sql(f"SELECT CASE WHEN ReviewedById IS NOT NULL THEN 1 ELSE 0 END FROM dbo.SourceVideos WHERE VideoId=N'{QUICK}';") == "1",
               "a bare video id with approve-now is approved by the admin")
-        editor = "/admin-lesson/" + sql("SELECT TOP 1 Id FROM dbo.Lessons ORDER BY Id;")
-        check(f'<option value="{quick}">' in admin.request(editor, raw=True)[2], "an approved single video can be picked in the lesson editor")
         admin_id = sql(f"SELECT Id FROM dbo.Users WHERE Email=N'{ADMIN}';")
+        sql("INSERT dbo.Lessons(SubjectId, GradeLevelId, Title, Summary, LessonType, DurationMin, SortOrder, Status, CreatedById, CreatedAt, UpdatedAt) "
+            f"SELECT TOP 1 sg.SubjectId, sg.GradeLevelId, N'{TAG}-single', N'Bài thử video lẻ', N'Video', 5, 99, N'Draft', N'{admin_id}', SYSUTCDATETIME(), SYSUTCDATETIME() "
+            "FROM dbo.SubjectGrades sg JOIN dbo.Subjects s ON s.Id=sg.SubjectId WHERE s.IsActive=1;")
+        draft = sql(f"SELECT Id FROM dbo.Lessons WHERE Title=N'{TAG}-single';")
+        check(f'<option value="{quick}">' in admin.request(f"/admin-lesson/{draft}", raw=True)[2], "an approved single video can be picked in the lesson editor")
+        sql(f"DELETE FROM dbo.Lessons WHERE Id={draft};")
         check(sql(f"SELECT COUNT(*) FROM dbo.AuditLogs WHERE ActorId=N'{admin_id}' AND Action=N'AddVideo';") == "3", "adding videos is audited")
 
 
@@ -385,7 +399,7 @@ def main():
         ids = f"SELECT Id FROM dbo.Users WHERE Email IN ({emails})"
         externals = ", ".join(f"N'{item}'" for item in [PLAYLIST, MISSING, QUOTA, CHANNEL] + [f"PLmine{i}{RUN[:18]}" for i in range(6)])
         sql(f"IF OBJECT_ID(N'dbo.SmokeSyncBackup_{RUN[:12]}') IS NOT NULL BEGIN UPDATE s SET LastSyncedAt=b.LastSyncedAt, LastSyncError=b.LastSyncError, LastSyncResult=b.LastSyncResult, SyncRequestedAt=b.SyncRequestedAt FROM dbo.ContentSources s JOIN dbo.SmokeSyncBackup_{RUN[:12]} b ON b.Id=s.Id; DROP TABLE dbo.SmokeSyncBackup_{RUN[:12]}; END")
-        sql(f"DELETE FROM dbo.Lessons WHERE Title=N'{TAG}';")
+        sql(f"DELETE FROM dbo.Lessons WHERE Title LIKE N'{TAG}%';")
         sql(f"DELETE FROM dbo.ParentSources WHERE ParentId IN ({ids}) OR SourceId IN (SELECT Id FROM dbo.ContentSources WHERE ExternalId IN ({externals}) OR Url LIKE N'https://example.org/hoc-{RUN[:8]}%');")
         sql(f"DELETE FROM dbo.ContentSources WHERE ExternalId IN ({externals}) OR Url LIKE N'https://example.org/hoc-{RUN[:8]}%' OR SuggestedById IN ({ids});")
         video_ids = ", ".join(f"N'{item}'" for item in VIDEOS + API_VIDEOS + SINGLES)

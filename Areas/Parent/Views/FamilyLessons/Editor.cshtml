@@ -114,7 +114,7 @@ else if (editing)
                     }
                     <form asp-action="MoveContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><input type="hidden" name="up" value="true" /><button class="sl-btn sl-btn-sm" type="submit" disabled="@(i == 0)" aria-label="Đưa phần @(i + 1) lên">↑</button></form>
                     <form asp-action="MoveContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><input type="hidden" name="up" value="false" /><button class="sl-btn sl-btn-sm" type="submit" disabled="@(i == Model.Contents.Count - 1)" aria-label="Đưa phần @(i + 1) xuống">↓</button></form>
-                    <form asp-action="DeleteContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Xóa phần @(i + 1)"><i class="ic ic-trash"></i></button></form>
+                    <form asp-action="DeleteContent" asp-route-id="@Model.Id" asp-route-contentId="@content.Id" method="post" data-confirm="Xóa phần @(i + 1) của bài?" data-text="Phần này và các câu hỏi đặt trong video của nó sẽ bị xóa." data-ok-label="Xóa" data-danger="true"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Xóa phần @(i + 1)"><i class="ic ic-trash"></i></button></form>
                 </div>
             }
             @if (Model.Contents.Count == 0)
@@ -172,7 +172,7 @@ else if (editing)
                         <div class="b">@question.Text</div>
                         <div class="muted" style="font-size:12.5px">@QuestionType.Label(question.Type) · Đáp án đúng: @string.Join(", ", question.Answers.Where(answer => answer.Correct).Select(answer => answer.Text))</div>
                     </div>
-                    <form asp-action="DeleteQuestion" asp-route-id="@Model.Id" asp-route-questionId="@question.Id" method="post"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Bỏ câu hỏi @question.Text"><i class="ic ic-trash"></i></button></form>
+                    <form asp-action="DeleteQuestion" asp-route-id="@Model.Id" asp-route-questionId="@question.Id" method="post" data-confirm="Bỏ câu hỏi này?" data-text="Câu hỏi và các mốc đặt nó trong video sẽ bị xóa." data-ok-label="Bỏ câu hỏi" data-danger="true"><button class="sl-btn sl-btn-sm" type="submit" aria-label="Bỏ câu hỏi @question.Text"><i class="ic ic-trash"></i></button></form>
                 </div>
             }
             @if (Model.Questions.Count == 0)
@@ -220,7 +220,7 @@ else if (editing)
             }
             <details style="margin-top:12px">
                 <summary class="b" style="cursor:pointer"><i class="ic ic-plus"></i> Thêm câu hỏi</summary>
-                <form asp-action="AddQuestion" asp-route-id="@Model.Id" method="post" class="sl-col" style="gap:8px;margin-top:10px">
+                <form asp-action="AddQuestion" asp-route-id="@Model.Id" method="post" class="sl-col" style="gap:8px;margin-top:10px" data-question-form>
                     <textarea class="inp ta" name="Text" rows="2" maxlength="500" required placeholder="Câu hỏi" aria-label="Câu hỏi"></textarea>
                     <select class="inp" name="Type" aria-label="Loại câu hỏi" style="width:auto">
                         <option value="@QuestionType.SingleChoice">Trắc nghiệm (2–4 đáp án)</option>
@@ -229,10 +229,11 @@ else if (editing)
                     <span class="lab">Đáp án (chọn đáp án đúng). Với câu Đúng/Sai: chọn hàng 1 là "Đúng", hàng 2 là "Sai".</span>
                     @for (var i = 0; i < QuizRules.MaxOptions; i++)
                     {
-                        <label class="sl-row" style="gap:10px">
+                        @* One control per label (BUG-060): the radio and the text box each have their own name. *@
+                        <div class="sl-row" style="gap:10px" data-option-row="@i">
                             <input type="radio" name="Correct" value="@i" checked="@(i == 0)" aria-label="Đáp án @(i + 1) là đúng" />
                             <input class="inp grow" name="Options[@i]" maxlength="300" placeholder="Đáp án @(i + 1)@(i >= 2 ? " (không bắt buộc)" : "")" aria-label="Đáp án @(i + 1)" />
-                        </label>
+                        </div>
                     }
                     <textarea class="inp ta" name="Explanation" rows="2" maxlength="500" placeholder="Giải thích (bé xem sau khi nộp bài)" aria-label="Giải thích"></textarea>
                     <button class="sl-btn sl-btn-p" type="submit" style="align-self:flex-start">Thêm câu hỏi</button>
@@ -275,7 +276,7 @@ else if (editing)
         <div class="sl-card">
             <div class="card-t" style="margin-bottom:8px">Xóa bài</div>
             <p class="muted" style="margin:0 0 10px;font-size:13px">Nếu bé đã học hoặc làm bài, bài chỉ được ẩn để giữ tiến độ và điểm.</p>
-            <form asp-action="Delete" asp-route-id="@Model.Id" method="post"><button class="sl-btn sl-btn-d" type="submit"><i class="ic ic-trash"></i>@(Model.Learners > 0 ? "Ẩn bài" : "Xóa bài")</button></form>
+            <form asp-action="Delete" asp-route-id="@Model.Id" method="post" data-confirm="@(Model.Learners > 0 ? "Ẩn bài này?" : "Xóa bài này?")" data-text="@(Model.Learners > 0 ? "Bé đã học bài này nên bài được ẩn đi, lịch sử học vẫn giữ." : "Bài và toàn bộ nội dung sẽ bị xóa vĩnh viễn.")" data-ok-label="@(Model.Learners > 0 ? "Ẩn bài" : "Xóa bài")" data-danger="true"><button class="sl-btn sl-btn-d" type="submit"><i class="ic ic-trash"></i>@(Model.Learners > 0 ? "Ẩn bài" : "Xóa bài")</button></form>
         </div>
     </div>
 }

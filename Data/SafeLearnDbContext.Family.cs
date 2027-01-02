@@ -68,11 +68,13 @@ public partial class SafeLearnDbContext
         modelBuilder.Entity<CheckpointAnswer>(entity =>
         {
             entity.ToTable("CheckpointAnswers");
-            entity.HasIndex(e => new { e.ChildProfileId, e.VideoCheckpointId }, "UX_CheckpointAnswers_Child_Checkpoint").IsUnique();
+            entity.HasIndex(e => new { e.ChildProfileId, e.VideoCheckpointId }, "UX_CheckpointAnswers_Child_Checkpoint").IsUnique().HasFilter("[VideoCheckpointId] IS NOT NULL");
             entity.HasIndex(e => e.VideoCheckpointId, "IX_CheckpointAnswers_VideoCheckpointId");
+            entity.HasIndex(e => e.QuestionId, "IX_CheckpointAnswers_QuestionId");
             entity.Ignore(e => e.Done);
             entity.HasOne(d => d.ChildProfile).WithMany().HasForeignKey(d => d.ChildProfileId).OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(d => d.VideoCheckpoint).WithMany().HasForeignKey(d => d.VideoCheckpointId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(d => d.VideoCheckpoint).WithMany().HasForeignKey(d => d.VideoCheckpointId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Question>().WithMany().HasForeignKey(d => d.QuestionId).OnDelete(DeleteBehavior.NoAction);
         });
 
         modelBuilder.Entity<Lesson>(entity =>
@@ -96,6 +98,8 @@ public partial class SafeLearnDbContext
             entity.HasOne(d => d.Subject).WithMany().HasForeignKey(d => d.SubjectId).OnDelete(DeleteBehavior.ClientSetNull);
             entity.HasOne(d => d.GradeLevel).WithMany().HasForeignKey(d => d.GradeLevelId).OnDelete(DeleteBehavior.ClientSetNull);
             entity.HasOne(d => d.Lesson).WithMany().HasForeignKey(d => d.LessonId).OnDelete(DeleteBehavior.SetNull);
+            // The admin who answered the request (BUG-048).
+            entity.HasOne<User>().WithMany().HasForeignKey(d => d.HandledById).OnDelete(DeleteBehavior.ClientSetNull);
         });
 
         modelBuilder.Entity<LessonRequestVote>(entity =>
@@ -104,6 +108,14 @@ public partial class SafeLearnDbContext
             entity.HasKey(e => new { e.RequestId, e.ParentId });
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysutcdatetime())");
             entity.HasOne(d => d.Request).WithMany(p => p.Votes).HasForeignKey(d => d.RequestId);
+            entity.HasOne<User>().WithMany().HasForeignKey(d => d.ParentId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        // A consent given for one child: EF deletes the consent before the child (BUG-048).
+        modelBuilder.Entity<UserConsent>(entity =>
+        {
+            entity.HasIndex(e => e.ChildProfileId, "IX_UserConsents_ChildProfileId");
+            entity.HasOne<ChildProfile>().WithMany().HasForeignKey(d => d.ChildProfileId).OnDelete(DeleteBehavior.ClientCascade);
         });
     }
 }

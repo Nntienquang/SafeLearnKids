@@ -103,7 +103,7 @@ def main():
         for statement in (f"DELETE FROM dbo.DailyUsages WHERE ChildProfileId IN ({kids});",
                           f"DELETE FROM dbo.TimeExtensionRequests WHERE ChildProfileId IN ({kids});",
                           f"DELETE FROM dbo.ChildSubjects WHERE ChildProfileId IN ({kids});",
-                          f"DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
+                          f"DELETE FROM dbo.UserConsents WHERE ChildProfileId IN (SELECT Id FROM dbo.ChildProfiles WHERE ParentId IN ({ids})); DELETE FROM dbo.ChildProfiles WHERE ParentId IN ({ids});",
                           f"DELETE FROM dbo.Notifications WHERE UserId IN ({ids});",
                           f"DELETE FROM dbo.UserSettings WHERE UserId IN ({ids});",
                           f"DELETE FROM dbo.AuditLogs WHERE ActorId IN ({ids});",

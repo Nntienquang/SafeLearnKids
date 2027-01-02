@@ -31,9 +31,10 @@ public class WeeklyController(KidContext kids, IServiceProvider services) : Cont
         var data = await WeeklyReportService.ComputeAsync(db, chosen.Id, chosen.Name, start, cancellationToken);
         DateTime generated = DateTime.UtcNow;
         DateTime? emailed = null;
-        if (start < current)
+        // Opening a finished week refreshes its stored report. Making the report is left to the daily job, which also
+        // tells the parent and emails it: a report made here first would skip both (BUG-040).
+        if (start < current && await db.WeeklyReports.AnyAsync(item => item.ChildProfileId == chosen.Id && item.WeekStart == start, cancellationToken))
         {
-            // Opening a finished week stores (or refreshes) its report.
             try
             {
                 var (report, _) = await WeeklyReportService.SaveAsync(db, chosen.Id, start, data, cancellationToken);
@@ -74,6 +75,7 @@ public class WeeklyController(KidContext kids, IServiceProvider services) : Cont
     }
 
     [HttpGet("weekly/export")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("heavy")]
     public async Task<IActionResult> Export(int child, CancellationToken cancellationToken)
     {
         if (Db is not { } db) return View("SqlOnly");
@@ -92,9 +94,5 @@ public class WeeklyController(KidContext kids, IServiceProvider services) : Cont
     }
 
     // Subject names come from admins; spreadsheets must not run them as formulas.
-    private static string Cell(string value)
-    {
-        if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
+    private static string Cell(string value) => Services.Csv.Cell(value);
 }

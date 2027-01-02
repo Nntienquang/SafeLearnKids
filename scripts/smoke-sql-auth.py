@@ -212,7 +212,9 @@ def confirm(client, link):
 
 def main():
     check(not CONFIG["Demo"]["UseInMemoryDatabase"] and not CONFIG["Demo"]["SeedDemoAccounts"], "SQL default and no known demo users")
-    check(DATABASE == "hoctapchotre", "target database is hoctapchotre")
+    # The configured database, or one named on purpose through ConnectionStrings__DefaultConnection (a blank test DB).
+    check(DATABASE.lower() not in ("master", "model", "msdb", "tempdb") and (DATABASE == "hoctapchotre" or "ConnectionStrings__DefaultConnection" in os.environ),
+          "target database is the dev database or one chosen on purpose")
     check(sql("SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID(N'dbo') AND name IN "
               "(N'Users',N'Roles',N'UserRoles',N'UserClaims',N'RoleClaims',N'UserLogins',N'UserTokens');") == "7", "all Identity tables exist")
     with socket.socket() as listener:

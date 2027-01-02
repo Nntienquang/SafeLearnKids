@@ -27,10 +27,15 @@ public class HomeController(IWebHostEnvironment environment) : Controller
     public IActionResult ChildDataPolicy() => View();
 
     [AllowAnonymous]
+    // The failed request is replayed here with its own method and form, so the token was already checked (or is what failed),
+    // and the code comes from the path only: a form field named "Code" must not replace it (FIX-07).
+    [IgnoreAntiforgeryToken]
     [Route("error/{code?}")]
-    public IActionResult Error(int? code)
+    public IActionResult Error()
     {
-        Response.StatusCode = code ?? 500;
+        int? code = int.TryParse(RouteData.Values["code"] as string, out var value) ? value : null;
+        // Only real error codes are echoed; anything else (a hand-typed /error/200 or /error/9999) is a 500.
+        Response.StatusCode = code is >= 400 and <= 599 ? code.Value : 500;
         return View("NotFound");
     }
 }
