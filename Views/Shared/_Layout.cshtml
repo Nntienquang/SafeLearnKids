@@ -1,6 +1,7 @@
 @inject SafeLearnKids.Web.Services.ChildProfileService ChildProfiles
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject SafeLearnKids.Web.Services.ParentSettings Settings
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
     var area = ViewData["Area"] as string ?? "public";
     var isKids = area == "kids";
@@ -17,7 +18,7 @@
     {
         // Sidebar badges: the parent's unread notifications, the admins' open content reports.
         if (children is not null) unread = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(db.Notifications.Where(item => item.UserId == userId && !item.IsRead), Context.RequestAborted);
-        if (User.IsInRole("Admin")) openReports = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(db.ContentReports.Where(item => (item.Status == "Open" || item.Status == "InReview") && (item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == "Approved")), Context.RequestAborted);
+        if (User.IsInRole("Admin")) openReports = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(db.ContentReports.Where(SafeLearnKids.Web.Services.ReportScope.ForAdmins).Where(item => item.Status == "Open" || item.Status == "InReview"), Context.RequestAborted);
     }
 }
 <!DOCTYPE html>
@@ -50,7 +51,8 @@
             name = User.FindFirst("FullName")?.Value ?? User.Identity!.Name,
             email = User.Identity!.Name,
             role = User.IsInRole("Admin") ? "admin" : "parent",
-            demo = string.Equals(User.Identity!.Name, "ha.nguyen@gmail.com", StringComparison.OrdinalIgnoreCase)
+            // Sample data only where the demo accounts exist, never for a real account with that address (QA-23).
+            demo = (Configuration.GetValue<bool>("Demo:UseInMemoryDatabase") || Configuration.GetValue<bool>("Demo:SeedDemoAccounts")) && string.Equals(User.Identity!.Name, "ha.nguyen@gmail.com", StringComparison.OrdinalIgnoreCase)
         }));
         window.SL_UNREAD = @unread;
         window.SL_OPEN_REPORTS = @openReports;

@@ -37,6 +37,9 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
+    public const int MaxEmailTries = 3;
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(50);
+
     public async Task RunOnceAsync(CancellationToken cancellationToken)
     {
         using var scope = scopes.CreateScope();
@@ -89,8 +92,8 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
             LessonsCompleted = await db.LessonActivities.CountAsync(item => item.Status == "Completed" && item.CompletedAt >= from && item.CompletedAt < to, cancellationToken),
             // Reports that were open at the end of that day.
             // Same reports the dashboard counts: private family lessons are the family's own business (BUG-063).
-            OpenReports = await db.ContentReports.CountAsync(item => item.CreatedAt < to && (item.ResolvedAt == null || item.ResolvedAt >= to)
-                && (item.Lesson == null || item.Lesson.OwnerParentId == null || item.Lesson.ShareStatus == LessonAccess.Approved), cancellationToken),
+            OpenReports = await db.ContentReports.Where(ReportScope.ForAdmins)
+                .CountAsync(item => item.CreatedAt < to && (item.ResolvedAt == null || item.ResolvedAt >= to), cancellationToken),
             NewSources = await db.ContentSources.CountAsync(item => item.CreatedAt >= from && item.CreatedAt < to, cancellationToken)
         };
     }
@@ -108,31 +111,20 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
                 child.Id, child.DisplayName, child.ParentId, child.Parent.Email, child.Parent.EmailConfirmed,
                 WantsEmail = child.Parent.UserSetting == null || child.Parent.UserSetting.WeeklyEmail
             }).Take(500).ToListAsync(cancellationToken);
-        var mailFull = false;
         foreach (var child in pending)
         {
             try
             {
                 var data = await WeeklyReportService.ComputeAsync(db, child.Id, child.DisplayName, weekStart, cancellationToken);
-                var link = $"/weekly?child={child.Id}&week={weekStart:yyyy-MM-dd}";
-                var emails = !mailFull && child.WantsEmail && child.EmailConfirmed && !string.IsNullOrEmpty(child.Email);
-                // The report, its notification and EmailedAt are one unit: a failure leaves none of them, so the next
-                // round makes the report again with its notice (BUG-024).
+                // The report, its notification and its place in the email queue are one unit: a failure leaves none of them,
+                // so the next round makes the report again with its notice (BUG-024).
                 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
                 var (report, created) = await WeeklyReportService.SaveAsync(db, child.Id, weekStart, data, cancellationToken);
                 if (!created) continue;
-                NotificationWriter.Add(db, child.ParentId, "WeeklyReport", $"Báo cáo tuần của {child.DisplayName}", data.Summary, link);
-                if (emails) report.EmailedAt = DateTime.UtcNow;
+                NotificationWriter.Add(db, child.ParentId, "WeeklyReport", $"Báo cáo tuần của {child.DisplayName}", data.Summary, Link(child.Id, weekStart));
+                if (child.WantsEmail && child.EmailConfirmed && !string.IsNullOrEmpty(child.Email)) report.EmailAttempts = 0;
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
-                // Queued after the commit; a full queue clears EmailedAt so the report shows it was not sent.
-                if (emails && !mail.TryEnqueueBulk(child.Email!, $"SafeLearn Kids · Báo cáo tuần {weekStart:dd/MM} của {child.DisplayName}", Email(child.DisplayName, weekStart, data, link)))
-                {
-                    mailFull = true;
-                    logger.LogWarning("The email queue is full; the remaining weekly reports this round are not emailed.");
-                    await db.WeeklyReports.Where(item => item.Id == report.Id)
-                        .ExecuteUpdateAsync(set => set.SetProperty(item => item.EmailedAt, (DateTime?)null), CancellationToken.None);
-                }
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -141,7 +133,54 @@ public sealed class DailyJobs(IServiceScopeFactory scopes, IOptions<JobOptions> 
                 db.ChangeTracker.Clear();
             }
         }
+        await WeeklyEmailsAsync(db, weekStart, cancellationToken);
     }
+
+    // Sends last week's reports that wait for their email, also those a full queue, a mail error or a restart left behind
+    // (QA-29): at most MaxEmailTries times each, never twice within RetryAfter. The notification is not repeated.
+    private async Task WeeklyEmailsAsync(SafeLearnDbContext db, DateOnly weekStart, CancellationToken cancellationToken)
+    {
+        var before = DateTime.UtcNow - RetryAfter;
+        var waiting = await db.WeeklyReports.AsNoTracking()
+            .Where(item => item.WeekStart == weekStart && item.EmailedAt == null && item.EmailAttempts < MaxEmailTries
+                && (item.EmailTriedAt == null || item.EmailTriedAt < before) && item.ChildProfile.IsActive && item.ChildProfile.Parent.EmailConfirmed
+                && (item.ChildProfile.Parent.UserSetting == null || item.ChildProfile.Parent.UserSetting.WeeklyEmail))
+            .OrderBy(item => item.EmailAttempts).ThenBy(item => item.Id)
+            .Select(item => new { item.Id, item.EmailAttempts, item.EmailTriedAt, item.ChildProfileId, item.ChildProfile.DisplayName, item.ChildProfile.Parent.Email })
+            .Take(500).ToListAsync(cancellationToken);
+        foreach (var report in waiting)
+        {
+            if (string.IsNullOrEmpty(report.Email)) continue;
+            try
+            {
+                var data = await WeeklyReportService.ComputeAsync(db, report.ChildProfileId, report.DisplayName, weekStart, cancellationToken);
+                // Claimed first, so two instances of the app cannot both send it.
+                var mine = await db.WeeklyReports.Where(item => item.Id == report.Id && item.EmailAttempts == report.EmailAttempts && item.EmailedAt == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(item => item.EmailAttempts, report.EmailAttempts + 1).SetProperty(item => item.EmailTriedAt, DateTime.UtcNow), cancellationToken);
+                if (mine == 0) continue;
+                if (mail.TryEnqueueBulk(report.Email, $"SafeLearn Kids · Báo cáo tuần {weekStart:dd/MM} của {report.DisplayName}",
+                        Email(report.DisplayName, weekStart, data, Link(report.ChildProfileId, weekStart)), () => MarkEmailedAsync(report.Id))) continue;
+                // Not a try: nothing left the app. The rest waits for the next round as well.
+                await db.WeeklyReports.Where(item => item.Id == report.Id)
+                    .ExecuteUpdateAsync(set => set.SetProperty(item => item.EmailAttempts, report.EmailAttempts).SetProperty(item => item.EmailTriedAt, report.EmailTriedAt), CancellationToken.None);
+                logger.LogWarning("The email queue is full; the remaining weekly reports are emailed in a later round.");
+                return;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                logger.LogWarning("Weekly email for report {ReportId} failed: {Type}", report.Id, error.GetType().Name);
+            }
+        }
+    }
+
+    private async Task MarkEmailedAsync(int reportId)
+    {
+        using var scope = scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<SafeLearnDbContext>().WeeklyReports.Where(item => item.Id == reportId)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.EmailedAt, DateTime.UtcNow));
+    }
+
+    private static string Link(int childId, DateOnly weekStart) => $"/weekly?child={childId}&week={weekStart:yyyy-MM-dd}";
 
     private string Email(string name, DateOnly weekStart, WeeklyReportService.WeekData data, string link)
     {

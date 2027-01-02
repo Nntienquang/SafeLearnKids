@@ -13,7 +13,7 @@
         {
             <span class="k-pill y"><i class="ic ic-clock"></i>Còn @minutes phút</span>
         }
-        <a class="k-pill p" href="~/kids-picker" title="Đổi bé"><span class="av av-s" style="background:#FF7AB6">@(topKid?.Name is { Length: > 0 } n ? n[..1].ToUpperInvariant() : "?")</span>@(topKid?.Name ?? "Chọn bé")</a>
+        <a class="k-pill p" href="~/kids-picker" title="Đổi bé"><span class="av av-s" style="background:#FF7AB6">@(topKid?.Name is { Length: > 0 } n ? new System.Globalization.StringInfo(n).SubstringByTextElements(0, 1).ToUpperInvariant() : "?")</span>@(topKid?.Name ?? "Chọn bé")</a>
         <a class="k-pill" href="~/kids-exit"><i class="ic ic-lock"></i>Ba mẹ</a>
     </div>
 </header>

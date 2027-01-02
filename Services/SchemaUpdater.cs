@@ -70,6 +70,9 @@ public static class SchemaUpdater
         "IF COL_LENGTH(N'dbo.QuizAttempts', N'TimeLimitAtStart') IS NULL ALTER TABLE dbo.QuizAttempts ADD TimeLimitAtStart int NULL;",
         "IF COL_LENGTH(N'dbo.QuizAttempts', N'QuestionPoints') IS NULL ALTER TABLE dbo.QuizAttempts ADD QuestionPoints nvarchar(2000) NULL;",
         "IF COL_LENGTH(N'dbo.QuizAttempts', N'PassPercentAtStart') IS NULL ALTER TABLE dbo.QuizAttempts ADD PassPercentAtStart int NULL;",
+        // Delivery of the weekly email (QA-29).
+        "IF COL_LENGTH(N'dbo.WeeklyReports', N'EmailAttempts') IS NULL ALTER TABLE dbo.WeeklyReports ADD EmailAttempts int NULL;",
+        "IF COL_LENGTH(N'dbo.WeeklyReports', N'EmailTriedAt') IS NULL ALTER TABLE dbo.WeeklyReports ADD EmailTriedAt datetime2 NULL;",
         // Lesson progress counted in parts (BUG-042).
         "IF COL_LENGTH(N'dbo.LessonActivities', N'PartsCompleted') IS NULL ALTER TABLE dbo.LessonActivities ADD PartsCompleted int NULL;",
         "IF COL_LENGTH(N'dbo.Questions', N'KidExplanation') IS NULL ALTER TABLE dbo.Questions ADD KidExplanation nvarchar(1000) NULL;",

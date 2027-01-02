@@ -82,8 +82,11 @@ public record PathStep(int ItemId, int LessonId, string Title, bool Required, bo
 
 public record PathView(int Id, string Name, string? Description, string Subject, int Grade, string Status, IReadOnlyList<PathStep> Steps, int? ChildPathId)
 {
-    public int Done => Steps.Count(step => step.Done && step.Required);
-    public int Required => Steps.Count(step => step.Required);
+    // The steps that finish the path, by the same rule as ProgressService.AdvancePathsAsync: the required ones, or all of
+    // them when only optional steps are left (QA-31).
+    private IEnumerable<PathStep> Counted => Steps.Any(step => step.Required) ? Steps.Where(step => step.Required) : Steps;
+    public int Done => Counted.Count(step => step.Done);
+    public int Total => Counted.Count();
     public PathStep? Next => Steps.FirstOrDefault(step => step.Current);
 }
 

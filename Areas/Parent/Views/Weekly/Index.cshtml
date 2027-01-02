@@ -113,7 +113,7 @@
         <div class="sl-card">
             <div class="card-t" style="margin-bottom:6px">Gửi báo cáo</div>
             <p class="muted" style="margin:0;font-size:13px">
-                @(Model.CurrentWeek ? "Tuần này chưa kết thúc. Báo cáo được tạo vào đầu tuần sau." : $"Báo cáo tạo lúc {Model.GeneratedAt.ToFamilyTime():dd/MM HH:mm}" + (Model.EmailedAt is { } sent ? $", đã gửi email lúc {sent.ToFamilyTime():dd/MM HH:mm}." : "."))
+                @Model.Delivery
                 Bật hoặc tắt email báo cáo tuần ở <a href="/settings">Cài đặt</a>.
             </p>
         </div>

@@ -76,8 +76,15 @@
             {
                 <div class="k-card" style="display:flex;flex-direction:column;gap:10px">
                     <div class="b" style="font-size:17px">@path.Name</div>
-                    <div class="bar"><i style="width:@(path.Required == 0 ? 0 : path.Done * 100 / path.Required)%"></i></div>
-                    <span class="k-note">Đã xong @path.Done / @path.Required bài</span>
+                    @if (path.Total == 0)
+                    {
+                        <span class="k-note">Lộ trình này đang tạm chưa có bài.</span>
+                    }
+                    else
+                    {
+                        <div class="bar"><i style="width:@(path.Done * 100 / path.Total)%"></i></div>
+                        <span class="k-note">Đã xong @path.Done / @path.Total bài</span>
+                    }
                     @if (path.Next is { } step)
                     {
                         <a class="k-btn" href="/kids-lesson?id=@step.LessonId" style="align-self:flex-start"><i class="ic ic-play"></i>@step.Title</a>

@@ -42,6 +42,9 @@ public static class FamilyLessonService
             return "Bài có video chưa được duyệt, đã bị chặn hoặc thuộc nguồn bị tạm ngưng.";
         var questions = await db.Questions.AsNoTracking().Where(item => item.LessonId == lessonId && item.Status == QuestionStatus.Published)
             .Select(item => item.Text + "\n" + item.Explanation).ToListAsync(cancellationToken);
+        // The answers too: they were checked when saved, but a keyword may have been added since (QA-11).
+        questions.AddRange(await db.QuestionOptions.AsNoTracking().Where(item => item.Question.LessonId == lessonId && item.Question.Status == QuestionStatus.Published)
+            .Select(item => item.Text).ToListAsync(cancellationToken));
         // Only the system-wide keyword list counts for the community (a family's own list is theirs).
         if (await BlockedWordAsync(db, "", [lesson.Title, lesson.Summary, .. contents.Select(item => item.Title), .. contents.Select(item => item.Body), .. questions], cancellationToken) is { } word)
             return $"Bài có từ khóa bị chặn \"{word}\".";

@@ -274,7 +274,12 @@ select.inp::-ms-expand{display:none}
    sideways inside its card instead of breaking words letter by letter (FIX-18). Long text still wraps. */
 .tbl td,.tbl th{overflow-wrap:break-word}
 .tbl .chip{overflow-wrap:normal}
-.tbl th{white-space:nowrap}
+.tbl th{overflow-wrap:normal}
+@media (max-width:1000px){.tbl th{white-space:nowrap}}
 .tbl td:not([colspan]){max-width:420px}
+/* A long email has no place to break: it may break anywhere, but keeps a readable width. */
+.tbl .mail{overflow-wrap:anywhere;min-width:190px}
+.who{overflow-wrap:anywhere}
+.who>*{min-width:0}
 .app[data-theme="dark"] .sl-nav .sl-badge{background:#E11D48}
 .app[data-theme="dark"] .k-pill.p{background:#5B3FE8}

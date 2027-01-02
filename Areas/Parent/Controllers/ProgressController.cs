@@ -111,6 +111,7 @@ public class ProgressController(KidContext kids, IServiceProvider services) : Co
         if (Db is not { } db) return View("SqlOnly");
         if (!await MineAsync(db, child, cancellationToken)) return NotFound();
         var suits = await db.LearningPaths.AnyAsync(path => path.Id == pathId && path.IsActive && path.Subject.IsActive
+            && path.LearningPathItems.Any(item => item.Lesson.Status == LessonStatus.Published)
             && db.ChildProfiles.Any(kid => kid.Id == child && kid.GradeLevelId == path.GradeLevelId && kid.ChildSubjects.Any(link => link.SubjectId == path.SubjectId)), cancellationToken);
         if (!suits) return NotFound();
         if (!await db.ChildPaths.AnyAsync(item => item.ChildProfileId == child && item.PathId == pathId, cancellationToken))

@@ -11,7 +11,13 @@ function subjStat(c,sj){var ls=S.LESSONS.filter(function(l){return l.subj===sj;}
 /* Minutes left come from the server; the local store is only a fallback for the demo pages. */
 /* Which child this page was made for: the server refuses it once another tab switched to another child (FIX-15). */
 function kidQuery(){return window.SL_KID?'?kid='+encodeURIComponent(window.SL_KID):'';}
-function beat(r){if(r.status===409){location.href='/kids-home';return null;}return r.ok?r.json():null;}
+/* The page also closes when the child may no longer learn here: consent withdrawn (401), or the account signed out or
+   locked, which the server answers by sending the request on to another page (QA-19). */
+function beat(r){
+  var to=r.status===409?'/kids-home':r.status===401?'/kids-picker':r.redirected?r.url:'';
+  if(to){location.href=to;return null;}
+  return r.ok&&/json/.test(r.headers.get('content-type')||'')?r.json():null;
+}
 function left(){var c=kc();return window.SL_KID_LEFT!=null?window.SL_KID_LEFT:c?S.remaining(c):0;}
 function paintTop(){if($('.k-top[data-server]')){/* name is server-rendered; keep the live minutes from the heartbeat */var t=$('.k-top .k-pill.y');if(t&&window.SL_KID_LEFT!=null)t.innerHTML='<i class="ic ic-clock"></i>Còn '+window.SL_KID_LEFT+' phút';return;}var c=kc();if(!c)return;var y=$('.k-top .k-pill.y');if(y)y.innerHTML='<i class="ic ic-clock"></i>Còn '+left()+' phút';
   var p=$('.k-top .k-pill.p');if(p)p.innerHTML='<span class="av av-s" style="background:linear-gradient(135deg,'+c.c[0]+','+c.c[1]+')">'+esc(c.init)+'</span>'+esc(c.name);}

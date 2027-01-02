@@ -25,8 +25,15 @@ public class WeeklyViewModel
     public IReadOnlyList<string> Badges { get; init; } = [];
     public WeekGoalView? Goal { get; init; }
     public int? PreviousMinutes { get; init; }
-    public DateTime GeneratedAt { get; init; }
+    // Null while no report is stored for the week: the page then shows the numbers as of now.
+    public DateTime? GeneratedAt { get; init; }
     public DateTime? EmailedAt { get; init; }
+    public int? EmailAttempts { get; init; }
+
+    public string Delivery => CurrentWeek ? "Tuần này chưa kết thúc. Báo cáo được tạo vào đầu tuần sau."
+        : GeneratedAt is not { } made ? "Đây là số liệu tính lúc mở trang; tuần này chưa có báo cáo được lưu."
+        : $"Báo cáo tạo lúc {made.ToFamilyTime():dd/MM HH:mm}" + (EmailedAt is { } sent ? $", đã gửi email lúc {sent.ToFamilyTime():dd/MM HH:mm}."
+            : EmailAttempts is null ? "." : EmailAttempts < Services.DailyJobs.MaxEmailTries ? ", email đang chờ gửi." : ", chưa gửi được email.");
 }
 
 // ---------- US-48 admin dashboard ----------

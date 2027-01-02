@@ -19,8 +19,8 @@ public sealed class AccountEmailQueue(
         {
             SingleReader = true, FullMode = BoundedChannelFullMode.Wait
         });
-    private readonly Channel<(string Recipient, string Subject, string Body)> bulk =
-        Channel.CreateBounded<(string, string, string)>(new BoundedChannelOptions(BulkCapacity)
+    private readonly Channel<(string Recipient, string Subject, string Body, Func<Task> Sent)> bulk =
+        Channel.CreateBounded<(string, string, string, Func<Task>)>(new BoundedChannelOptions(BulkCapacity)
         {
             SingleReader = true, FullMode = BoundedChannelFullMode.Wait
         });
@@ -35,7 +35,8 @@ public sealed class AccountEmailQueue(
     }
 
     // Reports and other notices. False when the lane is full: the caller keeps the email as not sent and tries later.
-    public bool TryEnqueueBulk(string recipient, string subject, string body) => bulk.Writer.TryWrite((recipient, subject, body));
+    // "sent" runs only after the mail service accepted the message (QA-29).
+    public bool TryEnqueueBulk(string recipient, string subject, string body, Func<Task> sent) => bulk.Writer.TryWrite((recipient, subject, body, sent));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -43,9 +44,23 @@ public sealed class AccountEmailQueue(
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                if (requests.Reader.TryRead(out var urgent) || bulk.Reader.TryRead(out urgent))
+                if (requests.Reader.TryRead(out var urgent))
                 {
                     await SendAsync(urgent.Recipient, urgent.Subject, urgent.Body, stoppingToken);
+                    continue;
+                }
+                if (bulk.Reader.TryRead(out var notice))
+                {
+                    if (!await SendAsync(notice.Recipient, notice.Subject, notice.Body, stoppingToken)) continue;
+                    try
+                    {
+                        await notice.Sent();
+                    }
+                    catch (Exception error)
+                    {
+                        // The message is out; only its record is missing. Later emails must still go.
+                        logger.LogWarning("An email was sent but could not be recorded: {Type}", error.GetType().Name);
+                    }
                     continue;
                 }
                 await Task.WhenAny(requests.Reader.WaitToReadAsync(stoppingToken).AsTask(), bulk.Reader.WaitToReadAsync(stoppingToken).AsTask());
@@ -55,7 +70,7 @@ public sealed class AccountEmailQueue(
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
-    private async Task SendAsync(string recipient, string subject, string body, CancellationToken stoppingToken)
+    private async Task<bool> SendAsync(string recipient, string subject, string body, CancellationToken stoppingToken)
     {
         // A server that never answers must not hold up every later email.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
@@ -97,6 +112,7 @@ public sealed class AccountEmailQueue(
                 BodyEncoding = Encoding.UTF8, SubjectEncoding = Encoding.UTF8, IsBodyHtml = false
             };
             await client.SendMailAsync(message, cancellationToken);
+            return true;
         }
         catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
         {
@@ -108,5 +124,6 @@ public sealed class AccountEmailQueue(
             // SMTP exceptions may contain recipient addresses or URLs. Do not log their details.
             logger.LogError("Account email delivery failed. Check the private email provider configuration.");
         }
+        return false;
     }
 }

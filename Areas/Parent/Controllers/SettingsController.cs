@@ -34,6 +34,12 @@ public class SettingsController(UserManager<ApplicationUser> users, AvatarStorag
     [EnableRateLimiting("account")]
     public async Task<IActionResult> Save(SettingsForm form, CancellationToken cancellationToken)
     {
+        // A switch that cannot be read must not fall back to "on" (QA-13).
+        if (!ModelState.IsValid)
+        {
+            TempData["Error"] = "Giá trị gửi lên không hợp lệ nên chưa lưu gì. Vui lòng thử lại.";
+            return RedirectToAction(nameof(Index));
+        }
         if (!ThemeChoice.All.Contains(form.Theme)) form.Theme = ThemeChoice.Auto;
         var saved = await settings.SaveAsync(users.GetUserId(User)!, row =>
         {

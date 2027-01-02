@@ -70,7 +70,13 @@ public sealed class LessonFileStorage(IWebHostEnvironment environment)
         var digits = start < 0 ? "" : new string(tail[(start + 9)..].TrimStart().TakeWhile(char.IsAsciiDigit).ToArray());
         if (!long.TryParse(digits, out var table) || table <= 0 || table >= bytes.Length
             || bytes.AsSpan().IndexOf(" obj"u8) < 0 || bytes.AsSpan().IndexOf("/Root"u8) < 0) return false;
-        var head = System.Text.Encoding.Latin1.GetString(bytes, 0, Math.Min(4096, bytes.Length));
+        // Actions that run code, start programs or send data have no place in a lesson. Names may be written with #xx codes.
+        // Only what is readable in the file is seen: a name inside a compressed object stream is not (QA-04).
+        var all = System.Text.Encoding.Latin1.GetString(bytes);
+        var names = System.Text.RegularExpressions.Regex.Replace(all, "#([0-9A-Fa-f]{2})", match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString());
+        if (new[] { "/JavaScript", "/Launch", "/SubmitForm", "/ImportData" }.Any(name => names.Contains(name, StringComparison.Ordinal))
+            || all.Contains("<script", StringComparison.OrdinalIgnoreCase)) return false;
+        var head = all[..Math.Min(4096, all.Length)];
         return !(head.Contains("<html", StringComparison.OrdinalIgnoreCase) || head.Contains("<script", StringComparison.OrdinalIgnoreCase)
                  || head.Contains("<svg", StringComparison.OrdinalIgnoreCase) || head.Contains("<!doctype", StringComparison.OrdinalIgnoreCase));
     }

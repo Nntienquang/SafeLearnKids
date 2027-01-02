@@ -41,14 +41,17 @@ var draftBtn=$('[data-kid-draft]');
 if(draftBtn){
   var box=$('#KidExplanation'),by=$('#KidExplanationBy'),note=$('[data-kid-draft-note]'),form=draftBtn.closest('form');
   draftBtn.addEventListener('click',function(){
-    if(box.value.trim()&&!confirm('Thay nội dung đang có trong ô bằng bản AI soạn?'))return;
+    if(!box.value.trim())return draft();
+    UI.confirm({title:'Thay nội dung đang có trong ô bằng bản AI soạn?',ok:'Thay',icon:'sparkles'}).then(function(yes){if(yes)draft();});
+  });
+  var draft=function(){
     var data=new FormData();data.append('__RequestVerificationToken',$('input[name=__RequestVerificationToken]',form).value);
     draftBtn.disabled=true;note.textContent='Đang soạn…';
     fetch(draftBtn.dataset.kidDraft,{method:'POST',body:data,credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(d){
       if(d.error||!d.text){note.textContent=d.error||'Chưa soạn được, hãy thử lại hoặc tự viết.';return;}
       box.value=d.text;drafted=d.text;by.value=d.model;note.textContent='Bản nháp của '+d.model+'. Hãy đọc, sửa nếu cần rồi bấm Lưu câu hỏi.';box.focus();
     }).catch(function(){note.textContent='Chưa soạn được, hãy thử lại hoặc tự viết.';}).then(function(){draftBtn.disabled=false;});
-  });
+  };
   /* Once the admin rewrites the AI draft, the explanation is theirs (BUG-090). */
   var drafted=null;box.addEventListener('input',function(){if(!box.value.trim()||box.value!==drafted)by.value='';});
 }

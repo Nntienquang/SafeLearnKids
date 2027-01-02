@@ -415,9 +415,9 @@ public class FamilyLessonsController(AccountActivityLog activity, LessonFileStor
         var lesson = await FamilyLessonService.Own(db, ParentId).FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
         var question = await db.Questions.Include(item => item.QuestionOptions).FirstOrDefaultAsync(item => item.Id == questionId && item.LessonId == id, cancellationToken);
         if (lesson is null || question is null) return NotFound();
-        // Answered by a child (in a quiz or in a video): archived, so the answers stay in the child's history.
-        if (await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == questionId, cancellationToken)
-            || await db.CheckpointAnswers.AnyAsync(item => item.QuestionId == questionId, cancellationToken))
+        // Answered by a child (in a quiz or in a video), or on a child's screen right now: archived, so the answers stay in
+        // the child's history and an open attempt is still graded on every question it showed (QA-10).
+        if (await QuizService.InUseAsync(db, questionId, cancellationToken))
         {
             question.Status = QuestionStatus.Archived;
             // The parent removed it: it leaves the videos too (the answers keep their question, BUG-017).

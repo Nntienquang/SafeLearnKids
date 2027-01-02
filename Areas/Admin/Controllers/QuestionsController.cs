@@ -164,8 +164,7 @@ public class QuestionsController(
         model.LessonTitle = question.Lesson.Title;
         model.Origin = question.Origin;
         model.AiModelName = question.AiModelName;
-        model.Locked = await db.QuizAttemptAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken)
-            || await db.CheckpointAnswers.AnyAsync(item => item.QuestionId == id, cancellationToken);
+        model.Locked = await QuizService.InUseAsync(db, id, cancellationToken);
         if (model.Locked)
         {
             // Children already answered: type, answers and the correct one stay as they were.
